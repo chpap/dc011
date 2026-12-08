@@ -358,8 +358,14 @@ begin
 
                         -- Μεταφορά των δεδομένων στον Receiver Holding Register (RHR)
                         -- Τα δεδομένα ευθυγραμμίζονται δεξιά (Right-Justified)
-                        rhr_reg <= (others => '0');
-                        rhr_reg(rx_wlen-1 downto 0) <= rx_shift_reg(rx_wlen-1 downto 0);
+                        -- (bit loop instead of a variable-width slice, so it synthesizes)
+                        for i in 0 to 7 loop
+                            if i < rx_wlen then
+                                rhr_reg(i) <= rx_shift_reg(i);
+                            else
+                                rhr_reg(i) <= '0';
+                            end if;
+                        end loop;
                         
                         r_dr    <= '1';  -- Ενεργοποίηση Data Received Flag
                         rx_busy <= '0'; -- Ο δέκτης είναι πλέον έτοιμος για την επόμενη λήψη
