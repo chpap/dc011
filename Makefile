@@ -98,7 +98,7 @@ BITSTREAM = $(BUILD_DIR)/$(PROJECT).bit
 FILENAME_V =$(BUILD_DIR)/$(PROJECT).v
 
 
-.PHONY: all
+.PHONY: all dc011_timing
 all: $(BITSTREAM)
 
 # 1. Σύνθεση (VHDL -> JSON) μέσω GHDL plugin
@@ -195,6 +195,22 @@ dc011:
 	$(GHDL_CMD) -a $(GHDL_FLAGS) $(I) $(T) 
 	$(GHDL_CMD) -e $(GHDL_FLAGS) $(E)
 	$(GHDL_CMD) -r $(GHDL_FLAGS) $(E) --vcd=$(WAVES_DIR)/$(E).vcd --wave=$(WAVES_DIR)/$(E).ghw --stop-time=$(S_TIME)
+
+# Self-checking DC011 timing test (tb/dc011_timing_tb.vhd), one run per mode.
+# Each entry: first write, second write, expected field length in half-lines,
+# 132-column flag. Writes: 0 = 80 col + interlaced, 1 = 132 col + interlaced,
+# 2 = 60 Hz non-interlaced, 3 = 50 Hz non-interlaced.
+DC011_TIMING_MODES = 0,2,524,0 1,2,524,1 2,0,525,0 0,3,630,0 3,0,629,0
+dc011_timing:
+	$(GHDL_CMD) -a $(GHDL_FLAGS) $(DC0112_SOURCES) tb/dc011_timing_tb.vhd
+	$(GHDL_CMD) -e $(GHDL_FLAGS) dc011_timing_tb
+	@for m in $(DC011_TIMING_MODES); do \
+	  a=$$(echo $$m | cut -d, -f1); b=$$(echo $$m | cut -d, -f2); \
+	  h=$$(echo $$m | cut -d, -f3); c=$$(echo $$m | cut -d, -f4); \
+	  echo "== DC011 timing: writes $$a,$$b  half-lines $$h  132col $$c"; \
+	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc011_timing_tb -gMODE_A=$$a -gMODE_B=$$b \
+	    -gHALF_LINES=$$h -gCOLS132=$$c --ieee-asserts=disable || exit 1; \
+	done
 
 dc012:
 	@mkdir -p $(WAVES_DIR)

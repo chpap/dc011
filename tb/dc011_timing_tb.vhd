@@ -1,0 +1,147 @@
+-- ============================================================================
+-- Self-checking timing testbench for the DC011 (dc011.vhd and submodules).
+--
+-- Sets the display mode with two writes to the DC011 (as the firmware does),
+-- then measures the generated timing and checks it:
+--   * horizontal drive period  = 1530 crystal periods (63.556 us, 15.734 kHz)
+--   * composite sync low width in active video ~ 4.7 us
+--   * every vertical drive pulse is wider than 900 us (no glitch pulses)
+--   * every field after the first one is HALF_LINES half-lines long, so in
+--     interlaced modes the two fields of a frame are equal
+--   * character clock period = 10 dots (80 col) or 9 dots (132 col)
+--
+-- DC011 write data (d1 d0): 0 = 80 col + interlaced, 1 = 132 col + interlaced,
+--                           2 = 60 Hz non-interlaced, 3 = 50 Hz non-interlaced
+--
+-- Generics:
+--   MODE_A, MODE_B : the two writes, in order
+--   HALF_LINES     : expected field length in half-lines (one half-line is
+--                    765 crystal periods). Matches maxcount in ver_counter.vhd:
+--                    524 (60 Hz), 525 (60 Hz interlaced),
+--                    630 (50 Hz), 629 (50 Hz interlaced)
+--   COLS132        : 1 when the mode is 132 columns
+--
+-- Run all modes with:  make dc011_timing
+-- ============================================================================
+library ieee;
+use ieee.std_logic_1164.all;
+use work.dc0112_pkg.all;
+
+entity dc011_timing_tb is
+  generic (
+    MODE_A     : integer := 0;
+    MODE_B     : integer := 2;
+    HALF_LINES : integer := 524;
+    COLS132    : integer := 0
+  );
+end entity;
+
+architecture sim of dc011_timing_tb is
+  constant T24      : time := 41.53962 ns;          -- 24.0734 MHz crystal
+  constant T_LINE   : time := 1530 * T24;           -- 63.556 us
+  constant T_FIELD  : time := HALF_LINES * 765 * T24;
+  constant TOL      : time := 1 ns;
+  constant N_FIELDS : integer := 3;                  -- fields checked after the first
+
+  function bit_n(v, i : integer) return std_ulogic is
+  begin
+    if (v / (2 ** i)) mod 2 = 1 then return '1'; else return '0'; end if;
+  end function;
+
+  signal clk100, clk24 : std_ulogic := '0';
+  signal d0, d1        : std_ulogic := '0';
+  signal n_vid_wr      : std_ulogic := '1';
+  signal LBA           : std_ulogic_vector(7 downto 0);
+  signal dot, cclk, nwlb, vsr, nald, nhd, hbl, vrst, vdr, nvbl, csync, acnt : std_ulogic;
+  signal done          : boolean := false;
+begin
+  clk24  <= not clk24  after T24 / 2 when not done;
+  clk100 <= not clk100 after 5 ns    when not done;
+
+  dut: dc011 port map (
+    clk_i => clk100, clk24_i => clk24, n_rst_i => '1', d0_i => d0, d1_i => d1,
+    n_vid_wr_i => n_vid_wr, dw_i => '0', hold_req_i => '0', LBA_o => LBA,
+    dot_clock_o => dot, char_clk_o => cclk, n_write_lb_o => nwlb, vsr_ld_o => vsr,
+    n_addr_ld_o => nald, n_hdrive_o => nhd, hblank_o => hbl, vrst_o => vrst,
+    vdrive_o => vdr, n_vblank_o => nvbl, comp_sync_o => csync, addr_count_o => acnt);
+
+  stim: process
+  begin
+    wait for 100 ns;
+    d1 <= bit_n(MODE_A, 1); d0 <= bit_n(MODE_A, 0); n_vid_wr <= '0';
+    wait for 400 ns; n_vid_wr <= '1';
+    wait for 500 ns;
+    d1 <= bit_n(MODE_B, 1); d0 <= bit_n(MODE_B, 0); n_vid_wr <= '0';
+    wait for 400 ns; n_vid_wr <= '1';
+    wait;
+  end process;
+
+  check: process
+    variable t_h, t_cs, t_c, t_vr : time := 0 ns;
+    variable n_rise               : integer := 0;
+    variable errors               : integer := 0;
+    variable t_char               : time;
+  begin
+    if COLS132 = 1 then t_char := 9 * T24; else t_char := 15 * T24; end if;
+    wait for 2 us;                                   -- after the mode writes
+    while n_rise <= N_FIELDS + 1 loop
+      wait on nhd, vdr, cclk, csync;
+
+      -- horizontal drive period
+      if nhd'event and nhd = '0' then
+        if t_h > 0 ns and abs ((now - t_h) - T_LINE) > TOL then
+          report "hdrive period " & time'image(now - t_h) & ", expected " & time'image(T_LINE)
+            severity error;
+          errors := errors + 1;
+        end if;
+        t_h := now;
+      end if;
+
+      -- character clock period
+      if cclk'event and cclk = '1' then
+        if t_c > 0 ns and abs ((now - t_c) - t_char) > TOL then
+          report "char_clk period " & time'image(now - t_c) & ", expected " & time'image(t_char)
+            severity error;
+          errors := errors + 1;
+        end if;
+        t_c := now;
+      end if;
+
+      -- composite sync width during active video (horizontal sync only)
+      if csync'event and csync = '0' then t_cs := now; end if;
+      if csync'event and csync = '1' and nvbl = '1' and t_cs > 0 ns then
+        if (now - t_cs) < 4.6 us or (now - t_cs) > 4.9 us then
+          report "composite sync low for " & time'image(now - t_cs) & ", expected ~4.7 us"
+            severity error;
+          errors := errors + 1;
+        end if;
+      end if;
+
+      -- vertical drive: no short pulses, constant field length
+      if vdr'event and vdr = '0' and t_vr > 0 ns and (now - t_vr) < 900 us then
+        report "vdrive glitch: pulse of " & time'image(now - t_vr) severity error;
+        errors := errors + 1;
+      end if;
+      if vdr'event and vdr = '1' then
+        if n_rise >= 1 then
+          report "field " & integer'image(n_rise) & ": " & time'image(now - t_vr);
+          if abs ((now - t_vr) - T_FIELD) > TOL then
+            report "field length " & time'image(now - t_vr) & ", expected " & time'image(T_FIELD)
+              severity error;
+            errors := errors + 1;
+          end if;
+        end if;
+        t_vr   := now;
+        n_rise := n_rise + 1;
+      end if;
+    end loop;
+
+    if errors = 0 then
+      report "DC011 TIMING PASSED (mode " & integer'image(MODE_A) & "," & integer'image(MODE_B) & ")";
+    else
+      report "DC011 TIMING FAILED with " & integer'image(errors) & " error(s)" severity failure;
+    end if;
+    done <= true;
+    wait;
+  end process;
+end architecture;
