@@ -202,19 +202,21 @@ dc011:
 # Self-checking DC011 timing test (tb/dc011_timing_tb.vhd), one run per mode.
 # Each entry: first write, second write, expected field length in half-lines,
 # 132-column flag, half-lines per composite vsync block (6 at 60 Hz, 5 at
-# 50 Hz; see vtiming_t in dc0112_pkg.vhd). Writes: 0 = 80 col + interlaced, 1 = 132 col + interlaced,
+# 50 Hz; see vtiming_t in dc0112_pkg.vhd), 1 to alternate single and
+# double-width lines. Writes: 0 = 80 col + interlaced, 1 = 132 col + interlaced,
 # 2 = 60 Hz non-interlaced, 3 = 50 Hz non-interlaced.
-DC011_TIMING_MODES = 0,2,524,0,6 1,2,524,1,6 2,0,525,0,6 0,3,630,0,5 3,0,629,0,5
+DC011_TIMING_MODES = 0,2,524,0,6,0 1,2,524,1,6,0 2,0,525,0,6,0 0,3,630,0,5,0 3,0,629,0,5,0 \
+                     0,2,524,0,6,1 1,2,524,1,6,1
 dc011_timing:
 	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(DC0112_SOURCES) tb/dc011_timing_tb.vhd
 	$(GHDL_CMD) -e $(GHDL_FLAGS) dc011_timing_tb
 	@for m in $(DC011_TIMING_MODES); do \
 	  a=$$(echo $$m | cut -d, -f1); b=$$(echo $$m | cut -d, -f2); \
 	  h=$$(echo $$m | cut -d, -f3); c=$$(echo $$m | cut -d, -f4); \
-	  e=$$(echo $$m | cut -d, -f5); \
-	  echo "== DC011 timing: writes $$a,$$b  half-lines $$h  132col $$c"; \
+	  e=$$(echo $$m | cut -d, -f5); w=$$(echo $$m | cut -d, -f6); \
+	  echo "== DC011 timing: writes $$a,$$b  half-lines $$h  132col $$c  double-width $$w"; \
 	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc011_timing_tb -gMODE_A=$$a -gMODE_B=$$b \
-	    -gHALF_LINES=$$h -gCOLS132=$$c -gEQ_LEN=$$e --ieee-asserts=disable || exit 1; \
+	    -gHALF_LINES=$$h -gCOLS132=$$c -gEQ_LEN=$$e -gDW=$$w --ieee-asserts=disable || exit 1; \
 	done
 
 # DC011 dot clock switching test (tb/dc011_clkswitch_tb.vhd): no runt pulses

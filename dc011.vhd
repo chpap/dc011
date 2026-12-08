@@ -70,10 +70,15 @@ begin
     -- edges in logic and can glitch on an FPGA. It now comes from the MMCM
     -- (clk_mmcme2.vhd) as a real clock, phase-aligned with clk24_i.
     clk80 <= clk16_i;
+    -- The dot counter and the horizontal counter's output delays run on the
+    -- single-width dot clock in every mode. On double-width lines dot_clock
+    -- runs at half rate; clocking the delays with it made char_clk alternate
+    -- 8/10 dots in 132 columns (the count was sampled every other dot) and
+    -- moved hdrive/hblank/LBA 4 dots later on double-width lines.
      dot_counter_inst :dot_counter
      port map(
         dot_clk_s_i => dot_clock_s,
-        dot_clk_i => dot_clock,
+        dot_clk_i => dot_clock_s,
         mode80_i => mode80,
         rst_i => reset_count,
         char_clk_o => char_clk,
@@ -114,7 +119,7 @@ begin
     hor_counter_inst :hor_counter 
     port map (
         char_clk_i => char_clk,
-        clk_delay_i => dot_clock,
+        clk_delay_i => dot_clock_s,
         mode80_i => mode80,
         rst_i  => reset_count,
         div_o => hcdiv_out,
