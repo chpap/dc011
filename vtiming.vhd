@@ -5,38 +5,15 @@ use work.dc0112_pkg.all;
 
 
 architecture rtl of vtiming is
+signal vt: vtiming_t;
 signal vblank: std_ulogic := '0';
 signal vdrive : std_ulogic:= '0';
 begin
-    vblanc_proc: process (vcdiv_i) is 
-    begin
-	    vblank <=  ((nor vcdiv_i(9 downto 7)) 
-		       and
-		       ( 
-		          (
-		          vcdiv_i(6)
-		          and
-			       (
-			           not vcdiv_i(5)	
-				     or
-			           (nor vcdiv_i(4 downto 2)) 
-				     or 
-				   ((nor vcdiv_i(4 downto 3)) and vcdiv_i(2) and (not vcdiv_i(1) or (vcdiv_i(1) and not vcdiv_i(0))))
-	                       )
-		          )
-	                  or 
-			  ( not vcdiv_i(6) and (and vcdiv_i(5 downto 3))
-			             and (vcdiv_i(2) or (vcdiv_i(0) and vcdiv_i(1) and not vcdiv_i(2)))
-			  )
-	               )
-    );
-    end process vblanc_proc; 
+    -- per-mode constants, see vtiming_t in dc0112_pkg
+    vt <= vtiming_sel(hertz60_i, interlaced_i);
 
-    vdrive_proc: process (vcdiv_i) is
-    begin
-         vdrive <= (((nor vcdiv_i(9 downto 7)) and (vcdiv_i(6) and  not vcdiv_i(5) and not (and vcdiv_i(4 downto 0)))) or ((nor vcdiv_i(9 downto 6)) and (and vcdiv_i(5 downto 0))));
-   end process vdrive_proc; 
-   
+    vblank <= '1' when in_window(vcdiv_i, vt.vblank_first, vt.vblank_last) else '0';
+    vdrive <= '1' when in_window(vcdiv_i, vt.vdrive_first, vt.vdrive_last) else '0';
 
    -- vdrive must not be ORed with vrst: in interlaced modes vrst falls half a
    -- line before the vdrive window on every other field, which produced a

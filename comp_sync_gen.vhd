@@ -11,6 +11,8 @@ entity comp_sync_gen is
        mode80_i: in std_ulogic;
        hblank_i : in std_ulogic;
        vblank_i : in std_ulogic;
+       hertz60_i : in std_ulogic;
+       interlaced_i : in std_ulogic;
        vcdiv_i : in std_ulogic_vector(9 downto 0);
        hcdiv_i : in std_ulogic_vector(8 downto 0);
        dot_div_i : in std_ulogic_vector(0 to 3);
@@ -21,6 +23,7 @@ end entity comp_sync_gen;
 
 
 architecture rtl of comp_sync_gen is
+	signal vt: vtiming_t;
 	signal clk_ref: std_ulogic;
 	signal hblank: std_ulogic;
 	signal hblankrrr,hblankrr,hblankr: std_ulogic := '0';
@@ -39,35 +42,18 @@ architecture rtl of comp_sync_gen is
 begin
       clk_ref <= clk132_half_i;
 	       
-      vmask <= vblank_i and not (((nor vcdiv_i(9 downto 6)) and ((and vcdiv_i(5 downto 3)) and not (and vcdiv_i(5 downto 0))))
-	       or
-	       ((nor vcdiv_i(9 downto 7)) and ((and vcdiv_i(6 downto 5))) and (nor vcdiv_i(4 downto 3))) 
-	       or
-	       ((nor vcdiv_i(9 downto 7)) and vcdiv_i(6) and not vcdiv_i(5) and ((vcdiv_i(4) and not (nor vcdiv_i(3 downto 1) and not vcdiv_i(0) )))
-       ));
-     
-      vmask2 <= vmask and (
-		(( and vcdiv_i(5 downto 0)) or (nor vcdiv_i(5 downto 2)) or
-		   ((nor vcdiv_i(5 downto 3) and vcdiv_i(2) and (nor vcdiv_i(1 downto 0))))
-	          )
-		or
-		(
-		( nor vcdiv_i(5 downto 4) and vcdiv_i(3) and (vcdiv_i(2) or (not vcdiv_i(2) and vcdiv_i(1) and vcdiv_i(0)) )                )
-	         or (vcdiv_i(4) and (nor (vcdiv_i(3 downto 0)))))
-		or
-		((not vcdiv_i(5) and vcdiv_i(4) and not vcdiv_i(3))
-		and 
-		(and vcdiv_i(2 downto 0)))
---		and not (not vcdiv_i(2) and not vcdiv_i(0)))
-		or
-		(not vcdiv_i(5)
-		and (and vcdiv_i(4 downto 3))
-		and not vcdiv_i(2))
-		or
-		(not vcdiv_i(5)
-		and (and vcdiv_i(4 downto 2))
-		and (nor vcdiv_i(1 downto 0)))
-	);
+      -- per-mode constants, see vtiming_t in dc0112_pkg
+      vt <= vtiming_sel(hertz60_i, interlaced_i);
+
+      -- vmask: the whole composite vsync (pre-equalizing, serrated and
+      -- post-equalizing blocks, eq_len half-lines each)
+      vmask <= '1' when vblank_i = '1' and
+                        in_window(vcdiv_i, vt.vsync_first, vt.vsync_first + 3 * vt.eq_len - 1)
+               else '0';
+      -- vmask2: the equalizing blocks, i.e. vmask without the middle block
+      vmask2 <= '1' when vmask = '1' and not
+                         in_window(vcdiv_i, vt.vsync_first + vt.eq_len, vt.vsync_first + 2 * vt.eq_len - 1)
+                else '0';
 --      process(chsync)
 --      begin
 --         if rising_edge(chsync) then

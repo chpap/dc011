@@ -21,15 +21,16 @@ end entity ver_counter;
 
 architecture rtl of ver_counter is
     signal div: std_ulogic_vector(9 downto 0) := (others => '0'); 
-    signal maxcount: integer range 1 to 630;
+    signal vt: vtiming_t;
 begin
-    maxcount <= 524 when (hertz60_i = '1' and interlaced_i = '0') else 525  when (hertz60_i = '1' and interlaced_i = '1') else 630 when (hertz60_i = '0' and interlaced_i = '0') else 629;
+    -- per-mode constants (field length etc.), see vtiming_t in dc0112_pkg
+    vt <= vtiming_sel(hertz60_i, interlaced_i);
     vert_div: process(clock_2hf_i,rst_i)
     begin
 	if rst_i = '1' then
 	  div <= (others => '0');
         elsif rising_edge(clock_2hf_i) then
-	  if( div = std_ulogic_vector(to_unsigned(maxcount - 1,10))) then
+	  if unsigned(div) >= vt.field_len - 1 then
 	     div <= (others => '0');
           else
 	     div <= std_ulogic_vector(unsigned(div) + 1);
@@ -38,8 +39,10 @@ begin
     end process vert_div;
 
     div_o(9 downto 0) <= div;
-    n_vrst_o <=  ((nor hcdiv_i(6 downto 4)) and (hcdiv_i(7) xor hcdiv_i(8))) 
-		 nand 
-		 (nor div(9 downto 6)and(and div(5 downto 1) ));
-		
+    -- low at the start of the vertical reset window, while the horizontal
+    -- counter is in the (mode independent) line position decoded below
+    n_vrst_o <= '0' when ((nor hcdiv_i(6 downto 4)) and (hcdiv_i(7) xor hcdiv_i(8))) = '1'
+                         and in_window(div, vt.vrst_first, vt.vrst_last)
+                else '1';
+
 end architecture rtl;

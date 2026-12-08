@@ -165,6 +165,8 @@ begin
        mode80_i => mode80,
        hblank_i => hblank,
        vblank_i => not n_vblank_o,
+       hertz60_i => hertz60,
+       interlaced_i => interlaced,
        vcdiv_i => vcdiv_out,
        dot_div_i => dot_div,
        hcdiv_i => hcdiv_out
