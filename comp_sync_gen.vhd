@@ -15,7 +15,7 @@ entity comp_sync_gen is
        interlaced_i : in std_ulogic;
        vcdiv_i : in std_ulogic_vector(9 downto 0);
        hcdiv_i : in std_ulogic_vector(8 downto 0);
-       dot_div_i : in std_ulogic_vector(0 to 3);
+       dot_div_i : in std_ulogic_vector(3 downto 0);
        comp_sync_o: out std_ulogic := '0'
 
     );

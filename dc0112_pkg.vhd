@@ -190,7 +190,7 @@ package dc0112_pkg is
        interlaced_i : in std_ulogic;
        vcdiv_i : in std_ulogic_vector(9 downto 0);
        hcdiv_i : in std_ulogic_vector(8 downto 0);
-       dot_div_i : in std_ulogic_vector(0 to 3);
+       dot_div_i : in std_ulogic_vector(3 downto 0);
        comp_sync_o:out std_ulogic
     );
   end component;
@@ -226,7 +226,7 @@ package dc0112_pkg is
        write_lb_o : out std_ulogic;
        char_clk_o : out std_ulogic;
        clk80_half_o: out std_ulogic;
-       dot_div_o : out std_ulogic_vector(0 to 3)
+       dot_div_o : out std_ulogic_vector(3 downto 0)
    );
   end component;
   component hor_counter is
@@ -237,7 +237,7 @@ package dc0112_pkg is
        rst_i : in  std_ulogic; -- reset signal
        clock_2hf_o: out std_ulogic; 
        clock_hf_o: out std_ulogic; 
-       div_o : out std_ulogic_vector(0 to 8);
+       div_o : out std_ulogic_vector(8 downto 0);
        LBA_o : out std_ulogic_vector(7 downto 0)
   );
   end component;
@@ -245,12 +245,12 @@ package dc0112_pkg is
   port (
        clock_2hf_i: in  std_ulogic; -- input clock signal
        clock_h5_i: in  std_ulogic; -- input clock signal
-       hcdiv_i : in std_ulogic_vector(0 to 8);
+       hcdiv_i : in std_ulogic_vector(8 downto 0);
        rst_i : in  std_ulogic; -- reset signal
        interlaced_i: in  std_ulogic;
        hertz60_i: in  std_ulogic;
        n_vrst_o : out  std_ulogic;
-       div_o : out std_ulogic_vector(0 to 9)
+       div_o : out std_ulogic_vector(9 downto 0)
   );
   end component;
   component htiming is
@@ -304,7 +304,7 @@ package dc0112_pkg is
        rst_i: in  std_ulogic; 
        n_vrst_i: in  std_ulogic; 
        clk_2hf_i: in  std_ulogic; 
-       vcdiv_i : in std_ulogic_vector(0 to 9);
+       vcdiv_i : in std_ulogic_vector(9 downto 0);
        hertz60_i: in  std_ulogic; 
        interlaced_i: in  std_ulogic; 
        vdrive_o: out  std_ulogic;
@@ -553,7 +553,7 @@ entity dot_counter is
         char_clk_o : out std_ulogic;
         write_lb_o : out std_ulogic;
         clk80_half_o: out std_ulogic;
-        dot_div_o : out std_ulogic_vector(0 to 3)
+        dot_div_o : out std_ulogic_vector(3 downto 0)
     );
 end entity dot_counter;
 ------------------------------------------------------------------------
