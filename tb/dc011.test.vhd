@@ -22,6 +22,7 @@ signal rxd :                std_logic;
 
   signal  clk100:    std_ulogic :=  '0';
   signal  clk24:    std_ulogic :=  '0';
+  signal  clk16:    std_ulogic :=  '0';
   signal  n_rst:  std_ulogic;
   signal  LBA:   std_ulogic_vector (7 downto 0);
   signal  dot_clock:   std_ulogic;
@@ -50,6 +51,7 @@ begin
   dut: dc011 port map (
      clk_i => clk100,
      clk24_i =>clk24,
+     clk16_i =>clk16,
      n_rst_i => n_rst,
      d0_i => d0,
      d1_i => d1,
@@ -70,6 +72,20 @@ begin
      comp_sync_o => comp_sync,
      addr_count_o => addr_count
 );
+
+  -- 80-column dot clock (2/3 of clk24), rising edges on clk24 rising
+  -- edges, like the clk_dot_mmcm output on the FPGA.
+  process
+  begin
+    clk16 <= '0';
+    wait for 20.76981 ns;
+    loop
+      clk16 <= '1';
+      wait for 20.76981 ns * 1.5;
+      clk16 <= '0';
+      wait for 20.76981 ns * 1.5;
+    end loop;
+  end process;
 
   process
   begin

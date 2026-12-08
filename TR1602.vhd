@@ -125,6 +125,33 @@ begin
     ---------------------------------------------------------------------------
     -- Control Register Latch (Asynchronous / Transparent Latch)
     ---------------------------------------------------------------------------
+    -- INTENTIONAL LATCH: this copies the real TR1602, whose control register
+    -- is a transparent latch. While CRL is high the register follows the
+    -- PI/SBS/WLS/EPE pins, and it holds its value when CRL goes low. GHDL
+    -- synthesis needs --latches for this (see GHDL_SYNTH_FLAGS in the
+    -- Makefile). In this design crl_i is tied to '1', so the latch is always
+    -- transparent.
+    --
+    -- Clocked alternative (no latch). The chip has no system clock, so this
+    -- loads on the transmitter clock while CRL is high. New settings take
+    -- effect at the next trc_i edge instead of immediately:
+    --
+    -- process(trc_i, mr_i)
+    -- begin
+    --     if mr_i = '1' then
+    --         r_pi  <= '0';
+    --         r_sbs <= '0';
+    --         r_wls <= "00";
+    --         r_epe <= '0';
+    --     elsif rising_edge(trc_i) then
+    --         if crl_i = '1' then
+    --             r_pi  <= pi_i;
+    --             r_sbs <= sbs_i;
+    --             r_wls <= wls_i;
+    --             r_epe <= epe_i;
+    --         end if;
+    --     end if;
+    -- end process;
     process(crl_i, pi_i, sbs_i, wls_i, epe_i, mr_i)
     begin
         if mr_i = '1' then
@@ -358,8 +385,14 @@ begin
 
                         -- Μεταφορά των δεδομένων στον Receiver Holding Register (RHR)
                         -- Τα δεδομένα ευθυγραμμίζονται δεξιά (Right-Justified)
-                        rhr_reg <= (others => '0');
-                        rhr_reg(rx_wlen-1 downto 0) <= rx_shift_reg(rx_wlen-1 downto 0);
+                        -- (bit loop instead of a variable-width slice, so it synthesizes)
+                        for i in 0 to 7 loop
+                            if i < rx_wlen then
+                                rhr_reg(i) <= rx_shift_reg(i);
+                            else
+                                rhr_reg(i) <= '0';
+                            end if;
+                        end loop;
                         
                         r_dr    <= '1';  -- Ενεργοποίηση Data Received Flag
                         rx_busy <= '0'; -- Ο δέκτης είναι πλέον έτοιμος για την επόμενη λήψη

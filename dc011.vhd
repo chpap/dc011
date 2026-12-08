@@ -53,16 +53,11 @@ begin
     char_clk_o <= char_clk;
     hold_req <= hold_req_i;
     hblank_o <= hblank;
-    clock_divider_80 :NtoM_divider
-       generic map(
-          N => 3,
-          M => 2
-       )
-       port map(
-          clk_i => clk_in,
-          rst_i => reset_count,
-          clk_o => clk80
-       );
+    -- 80-column dot clock (16.05 MHz). It used to be made here from clk24_i
+    -- with NtoM_divider (3/2), which decodes two counters clocked on opposite
+    -- edges in logic and can glitch on an FPGA. It now comes from the MMCM
+    -- (clk_mmcme2.vhd) as a real clock, phase-aligned with clk24_i.
+    clk80 <= clk16_i;
      dot_counter_inst :dot_counter
      port map(
         dot_clk_s_i => dot_clock_s,

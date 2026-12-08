@@ -41,6 +41,7 @@ architecture testbench of top_vt100_fb  is
   signal  clk_24_88:    std_ulogic :=  '0';
   signal  clk_6_25:    std_ulogic :=  '0';
   signal  clk_locked:    std_ulogic :=  '0';
+  signal  clk_16_05:    std_ulogic :=  '0';  -- 80-column dot clock (2/3 of clk_24_07)
   signal  dot_clock:    std_ulogic;
   signal  segment:    std_logic_vector(7 downto 0);
   signal  debug:    std_logic_vector(31 downto 0);
@@ -110,11 +111,20 @@ begin
     clk_in => clk100
     );
 
+  -- 80-column dot clock. On the FPGA (top_vt100) this comes from the
+  -- clk_dot_mmcm MMCM. GHDL has no MMCM model, so this simulation top makes it
+  -- from the PLL output with the logic divider instead. That divider can
+  -- glitch in hardware, but not in a zero-delay simulation.
+  dot_div_inst: NtoM_divider
+    generic map(N => 3, M => 2)
+    port map(clk_i => clk_24_07, rst_i => '0', clk_o => clk_16_05);
+
   vt100_inst: vt100
     port map(
      clk100_i => clk100,
      clk24_88_i => clk_24_88,
      clk24_07_i => clk_24_07,
+     clk16_05_i => clk_16_05,
      n_reset_i =>   n_reset_i and clk_locked,
      txd0_o => txd0,
      rxd0_i => rxd0,

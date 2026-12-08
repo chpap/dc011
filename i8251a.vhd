@@ -75,6 +75,11 @@ architecture Behavioral of i8251A is
     signal rx_bit_cnt   : integer range 0 to 7 := 0;
     signal rx_parity_bit: STD_LOGIC := '0';
     signal rxc_tick_cnt : integer range 0 to 63 := 0;
+    -- One-clock event pulses from the receiver. The status flags are only
+    -- assigned in the CPU process, which keeps a single driver per flag.
+    signal rx_done_p    : STD_LOGIC := '0';  -- character moved to rx_data_reg
+    signal rx_pe_p      : STD_LOGIC := '0';  -- parity error detected
+    signal rx_fe_p      : STD_LOGIC := '0';  -- framing error detected
 
     -- Decoded Parameters from Mode Register
     signal baud_factor  : STD_LOGIC_VECTOR(1 downto 0);
@@ -156,6 +161,21 @@ begin
             
             if tx_state = TX_START then
                 flag_txrdy <= '1';
+            end if;
+
+            -- Receiver events. Placed last so that a character arriving in
+            -- the same cycle as a data read still sets RxRDY.
+            if rx_pe_p = '1' then
+                flag_pe <= '1';
+            end if;
+            if rx_fe_p = '1' then
+                flag_fe <= '1';
+            end if;
+            if rx_done_p = '1' then
+                if flag_rxrdy = '1' then
+                    flag_oe <= '1';  -- previous character was never read
+                end if;
+                flag_rxrdy <= '1';
             end if;
         end if;
     end process;
@@ -252,9 +272,15 @@ begin
     begin
         if reset_i = '1' then
             rx_state     <= RX_IDLE;
-            flag_rxrdy   <= '0';
             rxc_tick_cnt <= 0;
+            rx_done_p    <= '0';
+            rx_pe_p      <= '0';
+            rx_fe_p      <= '0';
         elsif rising_edge(clk_i) then
+            rx_done_p <= '0';
+            rx_pe_p   <= '0';
+            rx_fe_p   <= '0';
+
             case char_len is
                 when "00"   => max_bits := 4;
                 when "01"   => max_bits := 5;
@@ -319,7 +345,7 @@ begin
                         if rxc_tick_cnt = match_tick then
                             rxc_tick_cnt <= 0;
                             if rx_parity_bit /= rxd_i then
-                                flag_pe  <= '1';
+                                rx_pe_p  <= '1';
                             end if;
                             rx_state     <= RX_STOP;
                         else
@@ -330,14 +356,11 @@ begin
                         if rxc_tick_cnt = match_tick then
                             rxc_tick_cnt <= 0;
                             if rxd_i = '0' then
-                                flag_fe  <= '1';
+                                rx_fe_p  <= '1';
                             end if;
-                            if flag_rxrdy = '1' then
-                                flag_oe  <= '1';
-                            end if;
-                            
+
                             rx_data_reg <= rx_sr;
-                            flag_rxrdy  <= '1';
+                            rx_done_p   <= '1';
                             rx_state    <= RX_IDLE;
                         else
                             rxc_tick_cnt <= rxc_tick_cnt + 1;

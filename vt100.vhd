@@ -166,6 +166,7 @@ begin
    BV4_INST :BV4 port map( 
       clk_i => clk100_i,
       clk24_i => clk24_07_i,
+      clk16_i => clk16_05_i,
       DO_0_i => DO_0,
       LBA_o => LBA,
       BV4_COMP_SYNC_L_o => BV4_COMP_SYNC_L,

@@ -40,8 +40,11 @@ begin
    end process vdrive_proc; 
    
 
-   vdrive_o <= (vdrive or not n_vrst_i) and not rst_i;
+   -- vdrive must not be ORed with vrst: in interlaced modes vrst falls half a
+   -- line before the vdrive window on every other field, which produced a
+   -- 4 us glitch pulse ahead of the real one and lost the interlace offset.
+   vdrive_o <= vdrive and not rst_i;
    
-   vrst_o <= (not n_vrst_i) and vdrive_o; 
+   vrst_o <= (not n_vrst_i) and not rst_i;  -- same as before: (not n_vrst) and (vdrive or not n_vrst)
    n_vblank_o <= (not vblank ); -- or rst_i;
 end architecture rtl;

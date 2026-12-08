@@ -59,6 +59,7 @@ use work.dc0112_pkg.all;
 entity BV4 is
    port( clk_i : in std_ulogic;
       clk24_i   : in  std_ulogic;
+      clk16_i   : in  std_ulogic; -- 80-column dot clock, 2/3 of clk24_i
       DO_0_i    : in std_ulogic_vector(7 downto 0);
       LBA_o     : out std_ulogic_vector(7 downto 0);
       BV4_COMP_SYNC_L_o : out std_ulogic;
@@ -123,6 +124,7 @@ begin
   DC011_INT: dc011 port map(
      clk_i => clk_i,
      clk24_i => clk24_i,
+     clk16_i => clk16_i,
      n_rst_i => '1',
      d0_i => DO_0_i(4),
      d1_i => DO_0_i(5),
