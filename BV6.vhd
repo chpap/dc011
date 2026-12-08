@@ -23,7 +23,6 @@ entity BV6 is
 
       BV3_XMIT_FLAG_H_i : in std_ulogic;
       BV3_REC_FLAG_H_i : in std_ulogic;
-      BV6_KBD_DATA_AVAIL_H_i: in std_ulogic;
       BV2_KBD_WR_L_i: in std_ulogic;
       BV2_KBD_RD_L_i: in std_ulogic;
       BV4_EVEN_FIELD_L_i: in std_ulogic;
@@ -123,7 +122,7 @@ begin
             sfd_i    => '0',
             rrc_i    => LBA_i(4),
             n_drr_i  => BV2_KBD_RD_L_i,
-            dr_o     => open,
+            dr_o     => BV6_KBD_DATA_AVAIL_H,
             r_i      => RX_KBD, -- input from keyboard
             mr_i     => BV6_RESET_H,
             thre_o   => BV6_KBD_TBMT_H,
@@ -170,8 +169,8 @@ begin
        D_INT_VEC_BUF <= intr_buffer;
      end if;
    end process INTR_BUF_PROC;
-   intr_buffer <= "11" & not BV4_VERT_FREQ_INT_L_i & (BV3_XMIT_FLAG_H_i or BV3_REC_FLAG_H_i) & BV6_KBD_DATA_AVAIL_H_i & "111";
-   BV6_INTR_H <= (not BV4_VERT_FREQ_INT_L_i) or (BV6_KBD_DATA_AVAIL_H_i or BV3_XMIT_FLAG_H_i or BV3_REC_FLAG_H_i  );
+   intr_buffer <= "11" & not BV4_VERT_FREQ_INT_L_i & (BV3_XMIT_FLAG_H_i or BV3_REC_FLAG_H_i) & BV6_KBD_DATA_AVAIL_H & "111";
+   BV6_INTR_H <= (not BV4_VERT_FREQ_INT_L_i) or (BV6_KBD_DATA_AVAIL_H or BV3_XMIT_FLAG_H_i or BV3_REC_FLAG_H_i  );
    -------------- DATA BUS MUX
    DB_0 <= D_INT_VEC_BUF when BV6_INTA_L_o = '0' else 
 	   DB_0_i when (BV6_MEM_RD_L = '0' or BV6_MEM_WR_L_o = '0') else
