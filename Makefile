@@ -41,7 +41,7 @@ VT100_VHDL_SOURCES = $(DC0112_SOURCES) $(UART_SOURCES) utils_pkg.vhd xilinx_bloc
 		     74ls273.vhd \
 		     debounce.vhd ps2_keyboard.vhd ps2_keyboard_to_ascii.vhd \
                      BV2.vhd BV3.vhd BV4.vhd BV5.vhd BV6.vhd AVO.vhd vt100.vhd \
-		     clk_mmcme2.vhd clk_plle2.vhd decod_component.vhd
+		     clk_mmcme2.vhd clk_plle2.vhd clk_dot_mmcm.vhd decod_component.vhd
 EXTRA_SIM_SOURCES = .gvi/i8xxx/i8xxx_wrapper.vhd
 #		.gvi/plle2_adv/plle2_adv_wrapper.vhd
 VT100_VERILOG_SOURCES = vm80a/i8xxx.v vm80a/vm80a.v vm80a/i8224.v vm80a/i8228.sv $(PLLE2_FILES)

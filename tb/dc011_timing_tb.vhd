@@ -48,7 +48,7 @@ architecture sim of dc011_timing_tb is
     if (v / (2 ** i)) mod 2 = 1 then return '1'; else return '0'; end if;
   end function;
 
-  signal clk100, clk24 : std_ulogic := '0';
+  signal clk100, clk24, clk16 : std_ulogic := '0';
   signal d0, d1        : std_ulogic := '0';
   signal n_vid_wr      : std_ulogic := '1';
   signal LBA           : std_ulogic_vector(7 downto 0);
@@ -58,8 +58,20 @@ begin
   clk24  <= not clk24  after T24 / 2 when not done;
   clk100 <= not clk100 after 5 ns    when not done;
 
+  -- 80-column dot clock: 2/3 of clk24, rising edges on clk24 rising edges,
+  -- like the clk_dot_mmcm output on the FPGA.
+  dot16: process
+  begin
+    wait for T24 / 2;
+    while not done loop
+      clk16 <= '1'; wait for T24 * 3 / 4;
+      clk16 <= '0'; wait for T24 * 3 / 4;
+    end loop;
+    wait;
+  end process;
+
   dut: dc011 port map (
-    clk_i => clk100, clk24_i => clk24, n_rst_i => '1', d0_i => d0, d1_i => d1,
+    clk_i => clk100, clk24_i => clk24, clk16_i => clk16, n_rst_i => '1', d0_i => d0, d1_i => d1,
     n_vid_wr_i => n_vid_wr, dw_i => '0', hold_req_i => '0', LBA_o => LBA,
     dot_clock_o => dot, char_clk_o => cclk, n_write_lb_o => nwlb, vsr_ld_o => vsr,
     n_addr_ld_o => nald, n_hdrive_o => nhd, hblank_o => hbl, vrst_o => vrst,

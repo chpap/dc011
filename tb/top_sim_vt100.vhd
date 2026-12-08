@@ -9,6 +9,7 @@ use work.vt100_pkg.all;
 entity top_sim_vt100  is
     port(clk100: in std_logic;
      clk_24_07:   in std_ulogic;
+     clk_16_05:   in std_ulogic; -- 80-column dot clock, 2/3 of clk_24_07
      clk_24_88:   in std_ulogic;
      hsync: out  std_logic;
      vsync: out  std_logic;
@@ -116,6 +117,7 @@ begin
      clk100_i => clk100,
      clk24_88_i => clk_24_88,
      clk24_07_i => clk_24_07,
+     clk16_05_i => clk_16_05,
      n_reset_i =>   n_reset_i and clk_locked,
      txd0_o => txd0,
      rxd0_i => rxd0,

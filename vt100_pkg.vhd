@@ -162,6 +162,7 @@ impure function init_fontrom_hex(romfilename : in string) return fontrom_type;
    component BV4 is
    port( clk_i : in std_ulogic;
       clk24_i   : in  std_ulogic;
+      clk16_i   : in  std_ulogic; -- 80-column dot clock
       DO_0_i    : in std_ulogic_vector(7 downto 0);
       LBA_o     : out std_ulogic_vector(7 downto 0);
       BV4_COMP_SYNC_L_o : out std_ulogic;

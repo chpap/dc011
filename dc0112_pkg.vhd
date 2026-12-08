@@ -270,6 +270,7 @@ package dc0112_pkg is
     port(
      clk_i: in std_ulogic;
      clk24_i:    in  std_ulogic;
+     clk16_i:    in  std_ulogic; -- 80-column dot clock, 2/3 of clk24_i
      n_rst_i:  in  std_ulogic;
      d0_i:  in  std_ulogic;
      d1_i:  in  std_ulogic;
@@ -319,6 +320,7 @@ package dc0112_pkg is
   component vt100 is
     port(clk24_88_i: in std_logic;
      clk24_07_i: in std_logic;
+     clk16_05_i: in std_logic; -- 80-column dot clock, 2/3 of clk24_07_i
      clk100_i: in std_logic;
      n_reset_i: in std_logic;
      txd0_o: out std_logic;
@@ -519,6 +521,8 @@ entity dc011 is
 port (
   clk_i: in std_ulogic;
   clk24_i:    in  std_ulogic;
+  -- 80-column dot clock: 2/3 of clk24_i, rising edges aligned with it (MMCM)
+  clk16_i:    in  std_ulogic;
   n_rst_i:  in  std_ulogic;
   d0_i:  in  std_ulogic;
   d1_i:  in  std_ulogic;
@@ -583,6 +587,7 @@ entity vt100 is
 	port(clk100_i: in std_logic;
 	     clk24_88_i: in std_logic;
 	     clk24_07_i: in std_logic;
+	     clk16_05_i: in std_logic; -- 80-column dot clock, 2/3 of clk24_07_i
 	     n_reset_i: in std_logic;
 	     txd0_o: out std_logic;
 	     rxd0_i: in std_logic;

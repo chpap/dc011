@@ -1,0 +1,152 @@
+-- ============================================================================
+-- clk_dot_mmcm: 80-column dot clock for the DC011.
+--
+-- Makes a clock at exactly 2/3 of the DC011 master clock (the PLL's
+-- "24.07 MHz" output, clk_plle2 CLKOUT2). On the VT100 this is the
+-- 24.0734 / 1.5 = 16.05 MHz 80-column dot clock.
+--
+-- It replaces NtoM_divider in dc011.vhd, which made this clock in logic by
+-- decoding two counters clocked on opposite edges. That output can glitch on
+-- an FPGA, and it drove the whole video chain.
+--
+-- With the current PLL settings the input is 800/33 = 24.2424 MHz:
+--   VCO    = 24.2424 * 36 / 1 = 872.73 MHz   (MMCM VCO range 600..1200 MHz)
+--   CLKOUT0 = VCO / 54          = 16.1616 MHz (= 2/3 of the input)
+--   CLKFBOUT = VCO / 36          = input frequency, fed back through a BUFG,
+--   so CLKOUT0's rising edges line up with the input's (one in every three).
+-- If the PLL output frequency changes, update CLKIN1_PERIOD; the 2/3 ratio
+-- holds for any input that keeps the VCO in range.
+--
+-- Simulation: GHDL has no MMCME2_ADV model. The simulation tops make this
+-- clock behaviourally instead (see top_vt100_fb.vhd and tb/tb_vt100.vhd).
+-- ============================================================================
+library ieee;
+use ieee.std_logic_1164.all;
+
+entity clk_dot_mmcm is
+  port (
+    clk24_i  : in  std_logic;  -- DC011 master clock (PLL "24.07 MHz" output)
+    reset_i  : in  std_logic;  -- active high, e.g. not PLL locked
+    clk16_o  : out std_logic;  -- 2/3 of clk24_i: 80-column dot clock
+    locked_o : out std_logic
+  );
+end entity;
+
+architecture rtl of clk_dot_mmcm is
+  component MMCME2_ADV is
+    generic (
+      BANDWIDTH            : string  := "OPTIMIZED";
+      CLKFBOUT_MULT_F      : real    := 5.000;
+      CLKFBOUT_PHASE       : real    := 0.000;
+      CLKFBOUT_USE_FINE_PS : boolean := FALSE;
+      CLKIN1_PERIOD        : real    := 0.000;
+      CLKIN2_PERIOD        : real    := 0.000;
+      CLKOUT0_DIVIDE_F     : real    := 1.000;
+      CLKOUT0_DUTY_CYCLE   : real    := 0.500;
+      CLKOUT0_PHASE        : real    := 0.000;
+      CLKOUT0_USE_FINE_PS  : boolean := FALSE;
+      COMPENSATION         : string  := "ZHOLD";
+      DIVCLK_DIVIDE        : integer := 1;
+      REF_JITTER1          : real    := 0.010;
+      STARTUP_WAIT         : boolean := FALSE
+    );
+    port (
+      CLKFBIN      : in  std_logic;
+      CLKIN1       : in  std_logic;
+      CLKIN2       : in  std_logic;
+      CLKINSEL     : in  std_logic;
+      DADDR        : in  std_logic_vector(6 downto 0);
+      DCLK         : in  std_logic;
+      DEN          : in  std_logic;
+      DI           : in  std_logic_vector(15 downto 0);
+      DWE          : in  std_logic;
+      PSCLK        : in  std_logic;
+      PSEN         : in  std_logic;
+      PSINCDEC     : in  std_logic;
+      PWRDWN       : in  std_logic;
+      RST          : in  std_logic;
+      CLKFBOUT     : out std_logic;
+      CLKFBOUTB    : out std_logic;
+      CLKFBSTOPPED : out std_logic;
+      CLKINSTOPPED : out std_logic;
+      CLKOUT0      : out std_logic;
+      CLKOUT0B     : out std_logic;
+      CLKOUT1      : out std_logic;
+      CLKOUT1B     : out std_logic;
+      CLKOUT2      : out std_logic;
+      CLKOUT2B     : out std_logic;
+      CLKOUT3      : out std_logic;
+      CLKOUT3B     : out std_logic;
+      CLKOUT4      : out std_logic;
+      CLKOUT5      : out std_logic;
+      CLKOUT6      : out std_logic;
+      DO           : out std_logic_vector(15 downto 0);
+      DRDY         : out std_logic;
+      LOCKED       : out std_logic;
+      PSDONE       : out std_logic
+    );
+  end component;
+
+  component BUFG is
+    port (
+      I : in  std_logic;
+      O : out std_logic
+    );
+  end component;
+
+  signal clk_fb_out, clk_fb_in : std_logic;
+  signal clk16_unbuffered      : std_logic;
+begin
+  mmcm_inst : MMCME2_ADV
+    generic map (
+      BANDWIDTH        => "OPTIMIZED",
+      CLKIN1_PERIOD    => 41.250,   -- 24.2424 MHz (PLL: 800 MHz / 33)
+      DIVCLK_DIVIDE    => 1,
+      CLKFBOUT_MULT_F  => 36.000,   -- VCO = 872.73 MHz
+      CLKFBOUT_PHASE   => 0.000,
+      CLKOUT0_DIVIDE_F => 54.000,   -- 16.1616 MHz = 2/3 of input (integer divide)
+      CLKOUT0_PHASE    => 0.000,
+      CLKOUT0_DUTY_CYCLE => 0.500,
+      COMPENSATION     => "ZHOLD",
+      STARTUP_WAIT     => FALSE
+    )
+    port map (
+      CLKIN1       => clk24_i,
+      CLKIN2       => '0',
+      CLKINSEL     => '1',
+      CLKFBIN      => clk_fb_in,
+      CLKFBOUT     => clk_fb_out,
+      CLKFBOUTB    => open,
+      CLKOUT0      => clk16_unbuffered,
+      CLKOUT0B     => open,
+      CLKOUT1      => open,
+      CLKOUT1B     => open,
+      CLKOUT2      => open,
+      CLKOUT2B     => open,
+      CLKOUT3      => open,
+      CLKOUT3B     => open,
+      CLKOUT4      => open,
+      CLKOUT5      => open,
+      CLKOUT6      => open,
+      CLKFBSTOPPED => open,
+      CLKINSTOPPED => open,
+      LOCKED       => locked_o,
+      PWRDWN       => '0',
+      RST          => reset_i,
+      DADDR        => (others => '0'),
+      DCLK         => '0',
+      DEN          => '0',
+      DI           => (others => '0'),
+      DO           => open,
+      DRDY         => open,
+      DWE          => '0',
+      PSCLK        => '0',
+      PSEN         => '0',
+      PSINCDEC     => '0',
+      PSDONE       => open
+    );
+
+  -- Feedback through a BUFG so the output is phase-aligned with clk24_i.
+  bufg_fb : BUFG port map (I => clk_fb_out, O => clk_fb_in);
+  bufg_16 : BUFG port map (I => clk16_unbuffered, O => clk16_o);
+end architecture;

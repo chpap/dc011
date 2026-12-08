@@ -41,6 +41,8 @@ architecture testbench of top_vt100  is
   signal  clk_24_88:    std_ulogic :=  '0';
   signal  clk_6_25:    std_ulogic :=  '0';
   signal  clk_locked:    std_ulogic :=  '0';
+  signal  clk_16_05:    std_ulogic :=  '0';  -- 80-column dot clock (2/3 of clk_24_07)
+  signal  dot_locked:    std_ulogic :=  '0';
   signal  dot_clock:    std_ulogic;
   signal  segment:    std_logic_vector(7 downto 0);
   signal  debug:    std_logic_vector(31 downto 0);
@@ -88,6 +90,15 @@ architecture testbench of top_vt100  is
   );
   end component;
 
+  component clk_dot_mmcm is
+  port (
+    clk24_i  : in  std_logic;
+    reset_i  : in  std_logic;
+    clk16_o  : out std_logic;
+    locked_o : out std_logic
+  );
+  end component;
+
 begin
 -- synthesis translate_off
 --  fb_inst: fb port map(
@@ -110,12 +121,22 @@ begin
     clk_in => clk100
     );
 
+  -- 80-column dot clock: 2/3 of the PLL's DC011 clock, phase-aligned with it.
+  dot_mmcm_inst: clk_dot_mmcm
+    port map(
+    clk24_i  => clk_24_07,
+    reset_i  => not clk_locked,
+    clk16_o  => clk_16_05,
+    locked_o => dot_locked
+    );
+
   vt100_inst: vt100
     port map(
      clk100_i => clk100,
      clk24_88_i => clk_24_88,
      clk24_07_i => clk_24_07,
-     n_reset_i =>   n_reset_i and clk_locked,
+     clk16_05_i => clk_16_05,
+     n_reset_i =>   n_reset_i and clk_locked and dot_locked,
      txd0_o => txd0,
      rxd0_i => rxd0,
      videor_o => videor,
