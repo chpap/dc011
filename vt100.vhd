@@ -101,7 +101,6 @@ architecture rtl of vt100 is
   signal BV5_DW_L: std_ulogic;
   signal BV5_DH_L: std_ulogic;
   signal BV6_F2_TTL: std_ulogic;
-  signal BV6_KBD_DATA_AVAIL_H: std_ulogic := '0';
   signal debug_bv4: std_ulogic_vector(31 downto 0);
   signal debug_bv5: std_ulogic_vector(31 downto 0);
   signal debug_bv6: std_ulogic_vector(31 downto 0);
@@ -250,7 +249,6 @@ begin
       BV6_IO_WR_L_o => BV6_IO_WR_L,
       BV3_XMIT_FLAG_H_i => BV3_XMIT_FLAG_H,
       BV3_REC_FLAG_H_i => BV3_REC_FLAG_H,
-      BV6_KBD_DATA_AVAIL_H_i => BV6_KBD_DATA_AVAIL_H,
       BV2_KBD_WR_L_i => BV2_KBD_WR_L,
       BV2_KBD_RD_L_i => BV2_KBD_RD_L,
       BV4_EVEN_FIELD_L_i => BV4_EVEN_FIELD_L,

@@ -52,8 +52,8 @@ begin
         reset_i => BV6_RESET_H_i,
         D_i => std_logic_vector(DB_0_i),
         std_ulogic_vector(D_o) => DB_0_o,
-        n_cs_i => A0_H_i(0),
-        c_d_i => A0_H_i(1),
+        n_cs_i => A0_H_i(1),   -- PUSART at ports 00h/01h: selected when A1 = 0
+        c_d_i => A0_H_i(0),    -- 00h = data, 01h = command/status
         rd_n_i => BV6_IO_RD_L_i,
         wr_n_i => BV6_IO_WR_L_i,
         -- Serial Transmitter Signals

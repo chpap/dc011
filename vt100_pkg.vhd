@@ -249,7 +249,6 @@ impure function init_fontrom_hex(romfilename : in string) return fontrom_type;
       BV6_MEM_RD_L_o: out std_ulogic;
       BV3_XMIT_FLAG_H_i : in std_ulogic;
       BV3_REC_FLAG_H_i : in std_ulogic;
-      BV6_KBD_DATA_AVAIL_H_i: in std_ulogic;
       BV2_KBD_RD_L_i: in std_ulogic;
       BV2_KBD_WR_L_i: in std_ulogic;
       BV4_EVEN_FIELD_L_i: in std_ulogic;
