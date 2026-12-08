@@ -128,6 +128,23 @@ begin
 	end process;
 
 
+	-- INTENTIONAL LATCH: this copies the real VT100 keyboard, where the scan
+	-- counter's clock is gated by a latch. While THRE is high, clk_counter
+	-- follows KBD_CLK_i. When THRE goes low it holds its last level, which
+	-- stops the scan counter while a key code is being sent. GHDL synthesis
+	-- needs --latches for this (see GHDL_SYNTH_FLAGS in the Makefile).
+	--
+	-- Clocked alternative (no latch), sampled on the 100 MHz system clock.
+	-- It adds one clk_i cycle (10 ns) of delay to clk_counter:
+	--
+	-- LATCH1: process(clk_i)
+	-- begin
+	--    if rising_edge(clk_i) then
+	--       if(thre = '1') then
+	--          clk_counter <= KBD_CLK_i;
+	--       end if;
+	--    end if;
+	-- end process LATCH1;
 	LATCH1: process(thre,KBD_CLK_i)
 	begin
 	   if(thre = '1') then
