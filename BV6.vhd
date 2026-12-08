@@ -169,8 +169,11 @@ begin
        D_INT_VEC_BUF <= intr_buffer;
      end if;
    end process INTR_BUF_PROC;
-   intr_buffer <= "11" & not BV4_VERT_FREQ_INT_L_i & (BV3_XMIT_FLAG_H_i or BV3_REC_FLAG_H_i) & BV6_KBD_DATA_AVAIL_H & "111";
-   BV6_INTR_H <= (not BV4_VERT_FREQ_INT_L_i) or (BV6_KBD_DATA_AVAIL_H or BV3_XMIT_FLAG_H_i or BV3_REC_FLAG_H_i  );
+   -- Only the 8251's RxRDY (REC FLAG) interrupts. TxRDY (XMIT FLAG) is high
+   -- whenever the transmitter is idle, so it would hold INTR asserted; the
+   -- firmware polls it instead through bit 0 of the flag buffer above.
+   intr_buffer <= "11" & not BV4_VERT_FREQ_INT_L_i & BV3_REC_FLAG_H_i & BV6_KBD_DATA_AVAIL_H & "111";
+   BV6_INTR_H <= (not BV4_VERT_FREQ_INT_L_i) or BV6_KBD_DATA_AVAIL_H or BV3_REC_FLAG_H_i;
    -------------- DATA BUS MUX
    DB_0 <= D_INT_VEC_BUF when BV6_INTA_L_o = '0' else 
 	   DB_0_i when (BV6_MEM_RD_L = '0' or BV6_MEM_WR_L_o = '0') else
