@@ -115,9 +115,10 @@ begin
 
   process
   begin
-    reset_i <= '1';
-    wait for 5 ns;
+    -- reset_i drives the active-low n_reset_i: hold reset, then release it.
     reset_i <= '0';
+    wait for 1 us;
+    reset_i <= '1';
     wait; -- for 45000 ms;
   end process;
 end;

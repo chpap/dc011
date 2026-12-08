@@ -17,6 +17,7 @@ entity top_sim_vt100  is
      txd0: out std_logic;
      rxd0: in std_logic;
      btnc: in std_logic;
+     btnu: in std_logic;
      videor: out  std_logic_vector(3 downto 0);
      videog: out  std_logic_vector(3 downto 0);
      videob: out  std_logic_vector(3 downto 0);
@@ -42,7 +43,9 @@ architecture testbench of top_sim_vt100  is
 --  signal  clk_24_07:    std_ulogic :=  '0';
 --  signal  clk_24_88:    std_ulogic :=  '0';
   signal  clk_6_25:    std_ulogic :=  '0';
-  signal  clk_locked:    std_ulogic :=  '0';
+  -- No PLL in this simulation top: the testbench supplies the clocks
+  -- directly, so they count as locked from the start.
+  signal  clk_locked:    std_ulogic :=  '1';
   signal  dot_clock:    std_ulogic;
   signal  segment:    std_logic_vector(7 downto 0);
   signal  debug:    std_logic_vector(31 downto 0);
@@ -127,6 +130,7 @@ begin
      hsync_o => hsync,
      vsync_o => vsync,
      btnc_i => btnc,
+     btnu_i => btnu,
      led_o => open,
      kbd_leds_o => kbd_led,
      sw_i => sw,
