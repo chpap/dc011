@@ -70,7 +70,7 @@ begin
     vSync => vSync,
     sw => (others=>'1'),
     btnc => '1',
-    btnu => '1',
+    btnu => '0',  -- keyboard test button (kb_uart) not pressed
     ps2clk => open,
     ps2data => open
     );
