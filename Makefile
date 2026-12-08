@@ -42,7 +42,10 @@ VT100_VHDL_SOURCES = $(DC0112_SOURCES) $(UART_SOURCES) utils_pkg.vhd xilinx_bloc
 		     debounce.vhd ps2_keyboard.vhd ps2_keyboard_to_ascii.vhd \
                      BV2.vhd BV3.vhd BV4.vhd BV5.vhd BV6.vhd AVO.vhd vt100.vhd \
 		     clk_mmcme2.vhd clk_plle2.vhd clk_dot_mmcm.vhd decod_component.vhd
-EXTRA_SIM_SOURCES = .gvi/i8xxx/i8xxx_wrapper.vhd
+# Behavioural models of Xilinx primitives, for GHDL simulation only (never
+# synthesis, where the primitives must stay black boxes).
+SIM_MODELS = tb/bufgmux_sim.vhd
+EXTRA_SIM_SOURCES = .gvi/i8xxx/i8xxx_wrapper.vhd $(SIM_MODELS)
 #		.gvi/plle2_adv/plle2_adv_wrapper.vhd
 VT100_VERILOG_SOURCES = vm80a/i8xxx.v vm80a/vm80a.v vm80a/i8224.v vm80a/i8228.sv $(PLLE2_FILES)
 PLLE2_FILES = pll/plle2_adv_wrapper.v
@@ -98,7 +101,7 @@ BITSTREAM = $(BUILD_DIR)/$(PROJECT).bit
 FILENAME_V =$(BUILD_DIR)/$(PROJECT).v
 
 
-.PHONY: all dc011_timing
+.PHONY: all dc011_timing dc011_clkswitch
 all: $(BITSTREAM)
 
 # 1. Σύνθεση (VHDL -> JSON) μέσω GHDL plugin
@@ -192,29 +195,38 @@ $(BUILD_DIR)/$(PROJECT)_vhdl.v: $(VT100_VHDL_SOURCES)
 
 dc011:
 	@mkdir -p $(WAVES_DIR)
-	$(GHDL_CMD) -a $(GHDL_FLAGS) $(I) $(T) 
+	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(I) $(T) 
 	$(GHDL_CMD) -e $(GHDL_FLAGS) $(E)
 	$(GHDL_CMD) -r $(GHDL_FLAGS) $(E) --vcd=$(WAVES_DIR)/$(E).vcd --wave=$(WAVES_DIR)/$(E).ghw --stop-time=$(S_TIME)
 
 # Self-checking DC011 timing test (tb/dc011_timing_tb.vhd), one run per mode.
 # Each entry: first write, second write, expected field length in half-lines,
-# 132-column flag. Writes: 0 = 80 col + interlaced, 1 = 132 col + interlaced,
+# 132-column flag, half-lines per composite vsync block (6 at 60 Hz, 5 at
+# 50 Hz; see vtiming_t in dc0112_pkg.vhd). Writes: 0 = 80 col + interlaced, 1 = 132 col + interlaced,
 # 2 = 60 Hz non-interlaced, 3 = 50 Hz non-interlaced.
-DC011_TIMING_MODES = 0,2,524,0 1,2,524,1 2,0,525,0 0,3,630,0 3,0,629,0
+DC011_TIMING_MODES = 0,2,524,0,6 1,2,524,1,6 2,0,525,0,6 0,3,630,0,5 3,0,629,0,5
 dc011_timing:
-	$(GHDL_CMD) -a $(GHDL_FLAGS) $(DC0112_SOURCES) tb/dc011_timing_tb.vhd
+	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(DC0112_SOURCES) tb/dc011_timing_tb.vhd
 	$(GHDL_CMD) -e $(GHDL_FLAGS) dc011_timing_tb
 	@for m in $(DC011_TIMING_MODES); do \
 	  a=$$(echo $$m | cut -d, -f1); b=$$(echo $$m | cut -d, -f2); \
 	  h=$$(echo $$m | cut -d, -f3); c=$$(echo $$m | cut -d, -f4); \
+	  e=$$(echo $$m | cut -d, -f5); \
 	  echo "== DC011 timing: writes $$a,$$b  half-lines $$h  132col $$c"; \
 	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc011_timing_tb -gMODE_A=$$a -gMODE_B=$$b \
-	    -gHALF_LINES=$$h -gCOLS132=$$c --ieee-asserts=disable || exit 1; \
+	    -gHALF_LINES=$$h -gCOLS132=$$c -gEQ_LEN=$$e --ieee-asserts=disable || exit 1; \
 	done
+
+# DC011 dot clock switching test (tb/dc011_clkswitch_tb.vhd): no runt pulses
+# on the dot clock while switching between 80 and 132 columns.
+dc011_clkswitch:
+	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(DC0112_SOURCES) tb/dc011_clkswitch_tb.vhd
+	$(GHDL_CMD) -e $(GHDL_FLAGS) dc011_clkswitch_tb
+	$(GHDL_CMD) -r $(GHDL_FLAGS) dc011_clkswitch_tb --ieee-asserts=disable
 
 dc012:
 	@mkdir -p $(WAVES_DIR)
-	$(GHDL_CMD) -a $(GHDL_FLAGS) $(I2) $(T2) 
+	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(I2) $(T2) 
 	$(GHDL_CMD) -e $(GHDL_FLAGS) $(E2)
 	$(GHDL_CMD) -r $(GHDL_FLAGS) $(E2) --vcd=$(WAVES_DIR)/$(E2).vcd --wave=$(WAVES_DIR)/$(E2).ghw --stop-time=$(S_TIME2)
 

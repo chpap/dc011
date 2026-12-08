@@ -1,7 +1,5 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
-use ieee.std_logic_arith.all;
 use ieee.numeric_std.all;
 use ieee.math_real.all;
 package dc0112_pkg is
@@ -18,6 +16,60 @@ package dc0112_pkg is
   --attribute foreign of getMatPointer : function is "VHPIDIRECT getMatPointer";
 
   -- shared variable matrix: matrix_acc_t := getMatPointer;
+
+  ---------------------------------------------------------------------------
+  -- DC011 vertical timing, one set of constants per display mode.
+  --
+  -- The vertical counter (ver_counter) counts half-lines from 0 to
+  -- field_len - 1. Every other number below is a counter value, and every
+  -- window runs from its *_first value to its *_last value inclusive.
+  --
+  -- Vertical sync in the composite output is the usual sequence of three
+  -- equal blocks, each eq_len half-lines long, starting at vsync_first:
+  --   pre-equalizing pulses, serrated (broad) pulses, post-equalizing pulses.
+  --
+  -- 60 Hz: the values decoded by the original gate equations (and the DC011
+  --   logic they model): blank 59-102, drive 63-94, three 6-half-line blocks
+  --   (3 lines each, as in NTSC).
+  -- 50 Hz: same blanking, drive and reset windows, but 5-half-line blocks
+  --   (2.5 lines each, as in PAL). Copy the 60 Hz eq_len to go back to the
+  --   single fixed decode.
+  -- Interlaced: an odd number of half-lines per field, so the two fields of
+  --   a frame start half a line apart.
+  ---------------------------------------------------------------------------
+  type vtiming_t is record
+    field_len    : natural;  -- half-lines per field (counter wraps here)
+    vblank_first : natural;  -- vertical blanking
+    vblank_last  : natural;
+    vdrive_first : natural;  -- vertical drive to the monitor
+    vdrive_last  : natural;
+    vrst_first   : natural;  -- vertical reset (gated by the line position)
+    vrst_last    : natural;
+    vsync_first  : natural;  -- first half-line of the composite vsync
+    eq_len       : natural;  -- half-lines in each of the three vsync blocks
+  end record;
+
+  constant VT_60HZ : vtiming_t := (
+    field_len => 524, vblank_first => 59, vblank_last => 102,
+    vdrive_first => 63, vdrive_last => 94, vrst_first => 62, vrst_last => 63,
+    vsync_first => 63, eq_len => 6);
+  constant VT_60HZ_INTERLACED : vtiming_t := (
+    field_len => 525, vblank_first => 59, vblank_last => 102,
+    vdrive_first => 63, vdrive_last => 94, vrst_first => 62, vrst_last => 63,
+    vsync_first => 63, eq_len => 6);
+  constant VT_50HZ : vtiming_t := (
+    field_len => 630, vblank_first => 59, vblank_last => 102,
+    vdrive_first => 63, vdrive_last => 94, vrst_first => 62, vrst_last => 63,
+    vsync_first => 63, eq_len => 5);
+  constant VT_50HZ_INTERLACED : vtiming_t := (
+    field_len => 629, vblank_first => 59, vblank_last => 102,
+    vdrive_first => 63, vdrive_last => 94, vrst_first => 62, vrst_last => 63,
+    vsync_first => 63, eq_len => 5);
+
+  -- The constants for the mode selected by the DC011 mode bits.
+  function vtiming_sel(hertz60, interlaced : std_ulogic) return vtiming_t;
+  -- True when first <= count <= last.
+  function in_window(count : std_ulogic_vector; first, last : natural) return boolean;
   component D_FF_p is
    port( 
      D: in std_ulogic;
@@ -134,6 +186,8 @@ package dc0112_pkg is
        mode80_i: in std_ulogic;
        hblank_i : in std_ulogic;
        vblank_i : in std_ulogic;
+       hertz60_i : in std_ulogic;
+       interlaced_i : in std_ulogic;
        vcdiv_i : in std_ulogic_vector(9 downto 0);
        hcdiv_i : in std_ulogic_vector(8 downto 0);
        dot_div_i : in std_ulogic_vector(0 to 3);
@@ -355,7 +409,6 @@ end package dc0112_pkg;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity D_FF_n is
     port( 
       D: in std_ulogic;
@@ -366,7 +419,6 @@ end entity D_FF_n;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity D_FF_p is
     port( 
       D: in std_ulogic;
@@ -377,7 +429,6 @@ end entity D_FF_p;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity JK_FF_p is
     port( 
       J: in std_ulogic;
@@ -391,7 +442,6 @@ end entity JK_FF_p;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity JK_FF_n is
     port( 
       J: in std_ulogic;
@@ -405,7 +455,6 @@ end entity JK_FF_n;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity SR_FF_p_s is
     port( 
       D: in std_ulogic;
@@ -418,7 +467,6 @@ end entity SR_FF_p_s;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity SR_FF_p_r is
     port( 
       D: in std_ulogic;
@@ -431,7 +479,6 @@ end entity SR_FF_p_r;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 use ieee.numeric_std.all;
 use ieee.math_real.all;
 entity onetoN_divider is
@@ -448,7 +495,6 @@ end onetoN_divider;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 use ieee.numeric_std.all;
 use ieee.math_real.all;
 entity clk_divider is
@@ -471,7 +517,6 @@ end entity clk_divider;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity reg is
     generic(WIDTH : positive);
     port(clk    : in  std_ulogic;
@@ -485,7 +530,6 @@ end reg;
 
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity delay is
     generic(CYCLES : natural := 8;
             WIDTH  : positive := 16);
@@ -499,7 +543,6 @@ end delay;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity dot_counter is
     port (
         dot_clk_s_i : in  std_ulogic; -- input clock signal
@@ -516,7 +559,6 @@ end entity dot_counter;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity dc011 is
 port (
   clk_i: in std_ulogic;
@@ -547,8 +589,6 @@ end entity;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
-
 entity vtiming is
     port (
         clk_i: in  std_ulogic;
@@ -566,8 +606,6 @@ end entity vtiming;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
-
 entity static_clk_divider is
     generic (
         -- frequency divisor, <o_clk_freq>=<i_clk_freq>/g_FREQ_DIV
@@ -582,7 +620,6 @@ end entity static_clk_divider;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity vt100 is
 	port(clk100_i: in std_logic;
 	     clk24_88_i: in std_logic;
@@ -614,6 +651,20 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use ieee.math_real.all;
 package body dc0112_pkg is
+
+  function vtiming_sel(hertz60, interlaced : std_ulogic) return vtiming_t is
+  begin
+    if hertz60 = '1' then
+      if interlaced = '1' then return VT_60HZ_INTERLACED; else return VT_60HZ; end if;
+    else
+      if interlaced = '1' then return VT_50HZ_INTERLACED; else return VT_50HZ; end if;
+    end if;
+  end function;
+
+  function in_window(count : std_ulogic_vector; first, last : natural) return boolean is
+  begin
+    return unsigned(count) >= first and unsigned(count) <= last;
+  end function;
 
 ------------------------------------------------------------------------
   --function getMatSize (dim: integer) return integer is

@@ -1,8 +1,6 @@
 -- negative edge triggered ffs
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_arith.all;
-use ieee.std_logic_unsigned.all;
 use ieee.numeric_std.all;
 use work.dc0112_pkg.all;
 
@@ -20,7 +18,6 @@ end rtl;
 
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 architecture rtl of D_FF_n is
   signal TMP: std_ulogic := '0';
 begin
@@ -35,8 +32,6 @@ end rtl;
 
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_arith.all;
-use ieee.std_logic_unsigned.all;
 use ieee.numeric_std.all;
 -- positive triggered JK FF 
 architecture rtl of JK_FF_p is
@@ -64,8 +59,6 @@ end rtl;
 
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_arith.all;
-use ieee.std_logic_unsigned.all;
 use ieee.numeric_std.all;
 -- negative triggered JK FF 
 architecture rtl of JK_FF_n is
@@ -93,8 +86,6 @@ end rtl;
 
 library ieee;
 use ieee. std_logic_1164.all;
-use ieee. std_logic_arith.all;
-use ieee. std_logic_unsigned.all;
  
 -- negative triggered FF 
 architecture rtl of SR_FF_p_s is
@@ -116,8 +107,6 @@ end rtl;
 
 library ieee;
 use ieee. std_logic_1164.all;
-use ieee. std_logic_arith.all;
-use ieee. std_logic_unsigned.all;
  
  
 -- positive triggered FF ie 74ls74

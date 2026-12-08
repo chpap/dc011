@@ -1,7 +1,5 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_arith.all;
-use ieee.std_logic_unsigned.all;
 use ieee.numeric_std.all;
 use ieee.math_real.all;
 use work.dc0112_pkg.all;
@@ -47,6 +45,20 @@ architecture behaviour of dc011 is
   signal clk_in: std_ulogic;
   signal hold_req: std_ulogic := '0';
   signal hblank : std_ulogic := '0';
+
+  -- Xilinx glitch-free global clock multiplexer: O follows I0 when S = '0'
+  -- and I1 when S = '1'. On a select change it waits for the current clock
+  -- to go low, then for the new clock to go low, before switching, so no
+  -- runt pulse appears on the output. In GHDL simulation it binds to the
+  -- behavioural model in tb/bufgmux_sim.vhd.
+  component BUFGMUX is
+    port (
+      O  : out std_ulogic;
+      I0 : in  std_ulogic;
+      I1 : in  std_ulogic;
+      S  : in  std_ulogic
+    );
+  end component;
 begin
     clk_in <= clk24_i;
     dot_clock_o <= dot_clock;
@@ -153,6 +165,8 @@ begin
        mode80_i => mode80,
        hblank_i => hblank,
        vblank_i => not n_vblank_o,
+       hertz60_i => hertz60,
+       interlaced_i => interlaced,
        vcdiv_i => vcdiv_out,
        dot_div_i => dot_div,
        hcdiv_i => hcdiv_out
@@ -203,10 +217,30 @@ begin
      end if;
   end process mode_decode;
   reset_count <= not n_vid_wr_i;
-  dot_clock_s <=  clk80 when mode80 = '1' else clk_in;
-  dot_clock_d <=  clk80_half when mode80 = '1' else clk132_half;
+-- dot clock MUXes. These switch clocks, so they use BUFGMUX instead of
+-- fabric logic, which can glitch when the select changes and puts the
+-- clock on general routing.
+  -- single-width dot clock: 24 MHz (132 col) or 16 MHz (80 col)
+  dot_clock_s_mux: BUFGMUX port map (
+     O  => dot_clock_s,
+     I0 => clk_in,
+     I1 => clk80,
+     S  => mode80
+  );
+  -- double-width dot clock: half of the single-width one
+  dot_clock_d_mux: BUFGMUX port map (
+     O  => dot_clock_d,
+     I0 => clk132_half,
+     I1 => clk80_half,
+     S  => mode80
+  );
 -- dot_clock MUX
-  dot_clock <= dot_clock_s when double_width = '0' else dot_clock_d;
+  dot_clock_mux: BUFGMUX port map (
+     O  => dot_clock,
+     I0 => dot_clock_s,
+     I1 => dot_clock_d,
+     S  => double_width
+  );
   n_write_lb_o <= write_lb nand hold_req;
 -- vsr_ld MUX
   vsr_ld_single <= dot_div(0) and (not dot_div(1)) and (not dot_div(2)) and dot_div(3) when mode80 = '1' else (nor dot_div(3 downto 0));

@@ -1,7 +1,5 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_arith.all;
-use ieee.std_logic_unsigned.all;
 use ieee.numeric_std.all;
 use ieee.math_real.all;
 use work.dc0112_pkg.all;
@@ -38,7 +36,7 @@ begin
            div1 <= (others => '0');
            div1_out <= '1';
         else
-           div1 <= div1 + 1;
+           div1 <= std_ulogic_vector(unsigned(div1) + 1);
 	   div1_out <= '0';
         end if;
       end if;
@@ -52,7 +50,7 @@ begin
            div2 <= (others => '0');
            div2_out <= '1';
         else
-           div2 <= div2 + 1;
+           div2 <= std_ulogic_vector(unsigned(div2) + 1);
 	   div2_out <= '0';
         end if;
       end if;
@@ -65,7 +63,7 @@ begin
            div3 <= (others => '0');
            div3_out <= '1';
         else
-           div3 <= div3 + 1;
+           div3 <= std_ulogic_vector(unsigned(div3) + 1);
 	   div3_out <= '0';
         end if;
       end if;

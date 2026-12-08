@@ -8,6 +8,8 @@
 --   * every vertical drive pulse is wider than 900 us (no glitch pulses)
 --   * every field after the first one is HALF_LINES half-lines long, so in
 --     interlaced modes the two fields of a frame are equal
+--   * composite vsync: 2*EQ_LEN equalizing pulses and EQ_LEN broad
+--     (serrated) pulses in every field
 --   * character clock period = 10 dots (80 col) or 9 dots (132 col)
 --
 -- DC011 write data (d1 d0): 0 = 80 col + interlaced, 1 = 132 col + interlaced,
@@ -20,6 +22,10 @@
 --                    524 (60 Hz), 525 (60 Hz interlaced),
 --                    630 (50 Hz), 629 (50 Hz interlaced)
 --   COLS132        : 1 when the mode is 132 columns
+--   EQ_LEN         : half-lines in each composite vsync block (vtiming_t
+--                    eq_len in dc0112_pkg.vhd): 6 at 60 Hz, 5 at 50 Hz.
+--                    Each field must have 2*EQ_LEN equalizing pulses and
+--                    EQ_LEN broad pulses.
 --
 -- Run all modes with:  make dc011_timing
 -- ============================================================================
@@ -32,7 +38,8 @@ entity dc011_timing_tb is
     MODE_A     : integer := 0;
     MODE_B     : integer := 2;
     HALF_LINES : integer := 524;
-    COLS132    : integer := 0
+    COLS132    : integer := 0;
+    EQ_LEN     : integer := 6
   );
 end entity;
 
@@ -93,6 +100,8 @@ begin
     variable n_rise               : integer := 0;
     variable errors               : integer := 0;
     variable t_char               : time;
+    variable n_eq, n_broad        : integer := 0;
+    variable w                    : time;
   begin
     if COLS132 = 1 then t_char := 9 * T24; else t_char := 15 * T24; end if;
     wait for 2 us;                                   -- after the mode writes
@@ -121,6 +130,19 @@ begin
 
       -- composite sync width during active video (horizontal sync only)
       if csync'event and csync = '0' then t_cs := now; end if;
+      -- composite vsync pulses: equalizing (~2.3 us) and broad (~27 us)
+      if csync'event and csync = '1' and nvbl = '0' and t_cs > 0 ns then
+        w := now - t_cs;
+        if w > 1.5 us and w < 3.5 us then
+          n_eq := n_eq + 1;
+        elsif w > 20 us and w < 31 us then
+          n_broad := n_broad + 1;
+        elsif not (w > 4.6 us and w < 4.9 us) then
+          report "composite sync pulse of " & time'image(w) & " during vertical blanking"
+            severity error;
+          errors := errors + 1;
+        end if;
+      end if;
       if csync'event and csync = '1' and nvbl = '1' and t_cs > 0 ns then
         if (now - t_cs) < 4.6 us or (now - t_cs) > 4.9 us then
           report "composite sync low for " & time'image(now - t_cs) & ", expected ~4.7 us"
@@ -136,15 +158,26 @@ begin
       end if;
       if vdr'event and vdr = '1' then
         if n_rise >= 1 then
-          report "field " & integer'image(n_rise) & ": " & time'image(now - t_vr);
+          report "field " & integer'image(n_rise) & ": " & time'image(now - t_vr)
+            & ", " & integer'image(n_eq) & " equalizing and "
+            & integer'image(n_broad) & " broad pulses";
+          if n_eq /= 2 * EQ_LEN or n_broad /= EQ_LEN then
+            report "vsync has " & integer'image(n_eq) & " equalizing and "
+              & integer'image(n_broad) & " broad pulses, expected "
+              & integer'image(2 * EQ_LEN) & " and " & integer'image(EQ_LEN)
+              severity error;
+            errors := errors + 1;
+          end if;
           if abs ((now - t_vr) - T_FIELD) > TOL then
             report "field length " & time'image(now - t_vr) & ", expected " & time'image(T_FIELD)
               severity error;
             errors := errors + 1;
           end if;
         end if;
-        t_vr   := now;
-        n_rise := n_rise + 1;
+        t_vr    := now;
+        n_rise  := n_rise + 1;
+        n_eq    := 0;
+        n_broad := 0;
       end if;
     end loop;
 
