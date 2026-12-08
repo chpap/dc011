@@ -1,7 +1,5 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_arith.all;
-use ieee.std_logic_unsigned.all;
 use ieee.numeric_std.all;
 use ieee.math_real.all;
 use work.dc0112_pkg.all;
@@ -34,7 +32,7 @@ begin
 	  if( div = std_ulogic_vector(to_unsigned(maxcount - 1,10))) then
 	     div <= (others => '0');
           else
-	     div <= div + 1;
+	     div <= std_ulogic_vector(unsigned(div) + 1);
     	  end if;
        end if;
     end process vert_div;

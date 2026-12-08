@@ -1,7 +1,5 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
-use ieee.std_logic_arith.all;
 use ieee.numeric_std.all;
 use ieee.math_real.all;
 package dc0112_pkg is
@@ -355,7 +353,6 @@ end package dc0112_pkg;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity D_FF_n is
     port( 
       D: in std_ulogic;
@@ -366,7 +363,6 @@ end entity D_FF_n;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity D_FF_p is
     port( 
       D: in std_ulogic;
@@ -377,7 +373,6 @@ end entity D_FF_p;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity JK_FF_p is
     port( 
       J: in std_ulogic;
@@ -391,7 +386,6 @@ end entity JK_FF_p;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity JK_FF_n is
     port( 
       J: in std_ulogic;
@@ -405,7 +399,6 @@ end entity JK_FF_n;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity SR_FF_p_s is
     port( 
       D: in std_ulogic;
@@ -418,7 +411,6 @@ end entity SR_FF_p_s;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity SR_FF_p_r is
     port( 
       D: in std_ulogic;
@@ -431,7 +423,6 @@ end entity SR_FF_p_r;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 use ieee.numeric_std.all;
 use ieee.math_real.all;
 entity onetoN_divider is
@@ -448,7 +439,6 @@ end onetoN_divider;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 use ieee.numeric_std.all;
 use ieee.math_real.all;
 entity clk_divider is
@@ -471,7 +461,6 @@ end entity clk_divider;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity reg is
     generic(WIDTH : positive);
     port(clk    : in  std_ulogic;
@@ -485,7 +474,6 @@ end reg;
 
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity delay is
     generic(CYCLES : natural := 8;
             WIDTH  : positive := 16);
@@ -499,7 +487,6 @@ end delay;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity dot_counter is
     port (
         dot_clk_s_i : in  std_ulogic; -- input clock signal
@@ -516,7 +503,6 @@ end entity dot_counter;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity dc011 is
 port (
   clk_i: in std_ulogic;
@@ -547,8 +533,6 @@ end entity;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
-
 entity vtiming is
     port (
         clk_i: in  std_ulogic;
@@ -566,8 +550,6 @@ end entity vtiming;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
-
 entity static_clk_divider is
     generic (
         -- frequency divisor, <o_clk_freq>=<i_clk_freq>/g_FREQ_DIV
@@ -582,7 +564,6 @@ end entity static_clk_divider;
 ------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_unsigned.all;
 entity vt100 is
 	port(clk100_i: in std_logic;
 	     clk24_88_i: in std_logic;

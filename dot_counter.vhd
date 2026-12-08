@@ -1,7 +1,5 @@
 library ieee;
 use ieee.std_logic_1164.all;
-use ieee.std_logic_arith.all;
-use ieee.std_logic_unsigned.all;
 use ieee.numeric_std.all;
 use ieee.math_real.all;
 use work.dc0112_pkg.all;
@@ -23,7 +21,7 @@ begin
 	 if counter = std_ulogic_vector(to_unsigned(maxcount - 1,4)) then
 	   counter <= (others => '0');
 	 else
-	    counter <= counter + 1;
+	    counter <= std_ulogic_vector(unsigned(counter) + 1);
 	 end if;
        end if;
     end process;
