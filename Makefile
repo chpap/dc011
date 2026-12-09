@@ -241,7 +241,8 @@ dc011_linebuf:
 
 # Self-checking DC012 DMA test (tb/dc012_dma_tb.vhd), DC011 and DC012 wired as
 # on sheet BV4: scan count sequence, one HOLD REQ per 10 scans lasting until
-# the terminator, one ADDR LD per DMA. Each entry: 132-column flag,
+# the terminator, one ADDR LD per DMA, DC011 ADDR CNT priming pulses and
+# double width. Each entry: 132-column flag,
 # double-width lines.
 DC012_DMA_MODES = 0,0 0,1 1,0 1,1
 dc012_dma:

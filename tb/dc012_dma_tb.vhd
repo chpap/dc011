@@ -15,6 +15,11 @@
 --   * HOLD REQ H lasts until the terminator: NCH + 1 character clocks, plus 2
 --     on double-width lines (TM 4.6.3.7)
 --   * exactly one ADDR LD L pulse per HOLD REQ H
+--   * DC011 ADDR CNT H: 3 pulses before HORIZ BLANK H falls on single-width
+--     lines and 1 on double-width lines (every other pulse deleted, starting
+--     with the first), in both column modes (TM Figure 4-6-8)
+--   * DC011 double width: DW H stored by ADDR LD L takes effect at the next
+--     HOLD REQ H (TM 4.6.2.12)
 --
 -- Generics: COLS132 = 1 for 132 columns, DWLINE = 1 for double-width lines.
 -- Run with:  make dc012_dma
@@ -103,6 +108,9 @@ begin
     variable scnt     : integer;
     variable rows     : integer := 0;
     variable ncc, nld : integer;
+    variable nac_blank : integer;
+    variable dw_exp   : std_ulogic := '0';
+    alias dwsig is << signal .dc012_dma_tb.u11.double_width : std_ulogic >>;
     variable hold_len : integer := NCH + 1 + 2 * DWLINE;
   begin
     wait until falling_edge(vrst);
@@ -125,12 +133,25 @@ begin
             report "no HOLD REQ on the first scan of a line" severity error;
             errors := errors + 1;
           else
-            ncc := 0; nld := 0;
+            ncc := 0; nld := 0; nac_blank := 0;
+            if DWLINE = 1 then dw_exp := '1'; else dw_exp := '0'; end if;
+            wait for 1 ns;
+            if dwsig /= dw_exp then
+              report "DC011 double_width is " & std_ulogic'image(dwsig) & ", expected "
+                & std_ulogic'image(dw_exp) severity error;
+              errors := errors + 1;
+            end if;
             while hold_req = '1' loop
-              wait until rising_edge(cclk) or falling_edge(nald) or falling_edge(hold_req);
+              wait until rising_edge(cclk) or falling_edge(nald) or falling_edge(hold_req) or rising_edge(acnt);
               if rising_edge(cclk) then ncc := ncc + 1; end if;
               if falling_edge(nald) then nld := nld + 1; end if;
+              if rising_edge(acnt) and hbl = '1' then nac_blank := nac_blank + 1; end if;
             end loop;
+            if nac_blank /= 3 - 2 * DWLINE then
+              report integer'image(nac_blank) & " ADDR CNT pulses before HORIZ BLANK fell, expected "
+                & integer'image(3 - 2 * DWLINE) severity error;
+              errors := errors + 1;
+            end if;
             -- ADDR LD L follows the end of HOLD REQ
             if nald /= '0' then
               wait until falling_edge(nald) or rising_edge(cclk);
