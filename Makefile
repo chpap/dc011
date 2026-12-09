@@ -101,7 +101,7 @@ BITSTREAM = $(BUILD_DIR)/$(PROJECT).bit
 FILENAME_V =$(BUILD_DIR)/$(PROJECT).v
 
 
-.PHONY: all dc011_timing dc011_clkswitch
+.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf
 all: $(BITSTREAM)
 
 # 1. Σύνθεση (VHDL -> JSON) μέσω GHDL plugin
@@ -225,6 +225,19 @@ dc011_clkswitch:
 	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(DC0112_SOURCES) tb/dc011_clkswitch_tb.vhd
 	$(GHDL_CMD) -e $(GHDL_FLAGS) dc011_clkswitch_tb
 	$(GHDL_CMD) -r $(GHDL_FLAGS) dc011_clkswitch_tb --ieee-asserts=disable
+
+# Self-checking line buffer write test (tb/dc011_linebuf_tb.vhd): LBA and the
+# character must be stable over every write. Each entry: 132-column flag,
+# double width on every other line.
+DC011_LINEBUF_MODES = 0,0 0,1 1,0 1,1
+dc011_linebuf:
+	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(DC0112_SOURCES) tb/dc011_linebuf_tb.vhd
+	$(GHDL_CMD) -e $(GHDL_FLAGS) dc011_linebuf_tb
+	@for m in $(DC011_LINEBUF_MODES); do \
+	  c=$$(echo $$m | cut -d, -f1); w=$$(echo $$m | cut -d, -f2); \
+	  echo "== DC011 line buffer: 132col $$c  double-width $$w"; \
+	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc011_linebuf_tb -gCOLS132=$$c -gDW=$$w --ieee-asserts=disable || exit 1; \
+	done
 
 dc012:
 	@mkdir -p $(WAVES_DIR)

@@ -12,6 +12,7 @@ architecture rtl of dot_counter is
     signal counter_prev: ctdata := (others => (others => '0'));
     signal char_clk_delayed: std_ulogic_vector(1 downto 0) := "00";
     signal maxcount: integer range 1 to 10 := 10;
+    signal write_lb: std_ulogic := '0';
 begin
     maxcount <= 10 when mode80_i = '1' else 9;
     process(dot_clk_s_i,rst_i) begin
@@ -38,7 +39,32 @@ begin
     );
     end generate GEN_DELAY;
     dot_div_o <= counter_prev(0);
-    write_lb_o <= counter_prev(0)(2);
+    -- Line buffer write window. The line buffer is a block RAM clocked by the
+    -- system clock, which samples LBA and n_write_lb without synchronising
+    -- them, so LBA and the character (latched on char_clk rising) must be
+    -- stable over the whole window with some margin. LBA changes when
+    -- counter_prev(0) reaches 4 (80 col) or 5 (132 col); the next character
+    -- is latched when it reaches 0 (80 col) or 1 (132 col). The window used
+    -- to be counter_prev(0) = 4..7 in both modes: in 80 columns it started
+    -- on the same edge as the LBA change, and in 132 columns LBA changed one
+    -- dot into it, so each character was also written over the previous
+    -- address. It now starts one dot after the LBA change and ends one dot
+    -- before the next character: counter_prev(0) = 5..8 (80 col, 4 dots)
+    -- or 6..8 (132 col, 3 dots). Registered, so the strobe cannot glitch.
+    write_lb_proc: process(dot_clk_i, rst_i) begin
+       if rst_i = '1' then
+          write_lb <= '0';
+       elsif rising_edge(dot_clk_i) then
+          -- counter now is counter_prev(0) after this edge
+          if (mode80_i = '1' and unsigned(counter) >= 5 and unsigned(counter) <= 8) or
+             (mode80_i = '0' and unsigned(counter) >= 6 and unsigned(counter) <= 8) then
+             write_lb <= '1';
+          else
+             write_lb <= '0';
+          end if;
+       end if;
+    end process;
+    write_lb_o <= write_lb;
     clk80_half_o <= counter(0);
     char_clk_o <= not counter_prev(0)(3) when mode80_i = '1'  else
     not (counter_prev(1)(3) or (and counter_prev(1)(2 downto 0)));
