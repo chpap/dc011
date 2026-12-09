@@ -101,7 +101,7 @@ BITSTREAM = $(BUILD_DIR)/$(PROJECT).bit
 FILENAME_V =$(BUILD_DIR)/$(PROJECT).v
 
 
-.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf dc012_dma dc012_scroll bv5_video i8228
+.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf dc012_dma dc012_scroll bv5_video nvr i8228
 all: $(BITSTREAM)
 
 # 1. Σύνθεση (VHDL -> JSON) μέσω GHDL plugin
@@ -291,6 +291,15 @@ dc012:
 	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(I2) $(T2) 
 	$(GHDL_CMD) -e $(GHDL_FLAGS) $(E2)
 	$(GHDL_CMD) -r $(GHDL_FLAGS) $(E2) --vcd=$(WAVES_DIR)/$(E2).vcd --wave=$(WAVES_DIR)/$(E2).ghw --stop-time=$(S_TIME2)
+
+# NVR: BV2 latch + ER1400 model, driven like the firmware's NVR routines
+# (write, read back, rewrite). Self-checking.
+NVR_SOURCES = dc0112_pkg.vhd utils_pkg.vhd xilinx_block_ram_pkg.vhd xilinx_block_ram.vhd \
+	sram.vhd x11_pkg.vhd vt100_pkg.vhd bootrom.vhd er1400.vhd BV2.vhd
+nvr:
+	$(GHDL_CMD) -a $(GHDL_FLAGS) $(NVR_SOURCES) tb/nvr_tb.vhd
+	$(GHDL_CMD) -e $(GHDL_FLAGS) nvr_tb
+	$(GHDL_CMD) -r $(GHDL_FLAGS) nvr_tb --ieee-asserts=disable
 
 # 8080 + 8224 + 8228 bus cycles (Icarus Verilog). Self-checking.
 i8228:
