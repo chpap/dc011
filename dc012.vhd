@@ -354,25 +354,36 @@ begin
   vf_intr_o  <= vfreq_intr_ff;
   
    -- HOLD REQUEST (TM 4.6.3.5 - 4.6.3.7)
-   -- Set three character times after HORIZ BLANK H rises when the Counter In
-   -- Use is 0 (first scan of a character line) or the new scroll zone
-   -- flip-flop is set. It then lasts for the whole DMA scan, until the
-   -- terminate flip-flop ends it, or, as a fallback, until the next HORIZ
-   -- BLANK H. The output is the AND of two flip-flops on the same clock, and
+   -- Set three character times after HORIZ BLANK H rises (the falling edge of
+   -- H CLK, hcnt 2 -> 3) when the Counter In Use is 0 (first scan of a
+   -- character line) or the new scroll zone flip-flop is set. It then lasts
+   -- for the whole DMA scan, until the terminate flip-flop ends it.
+   -- Fallback when the DMA finds no terminator (screen RAM zeroed by the
+   -- power-up RAM test, for example): "HOLD REQUEST would be disabled by the
+   -- next falling edge of the H CLK signal" (TM 4.6.3.6). So on that edge a
+   -- HOLD REQUEST that is still on is turned off, and it can only be set
+   -- again at the following H CLK. HOLD REQ H then really falls, DC011 makes
+   -- its ADDR LD L pulse, which clears the new scroll zone flip-flop, and the
+   -- CPU gets the bus for at least one scan. (Clearing at hcnt 1 and setting
+   -- again at hcnt 2 left a one-character gap that the double-width/height
+   -- stretch below filled, so HOLD REQ never fell and the CPU never ran.)
+   -- The output is the AND of two flip-flops on the same clock, and
    -- hold_req_ff only rises during blanking when n_term_ff is held at '1', so
    -- HOLD REQ H cannot glitch.
    scroll_gate1out <= top_scan or new_scrol_zone_out;
    hold_req_proc: process (char_clk_i) is
     begin
       if rising_edge(char_clk_i) then
-        if (n_term_i = '0' and hblank_i = '0') or n_term_ff = '0' or hcnt = 1 then
+        if (n_term_i = '0' and hblank_i = '0') or n_term_ff = '0' then
           -- terminator latched on this edge (same condition as the terminate
-          -- flip-flop) or earlier, or no terminator before the next blanking.
-          -- Clearing on the same edge as the terminate flip-flop keeps
-          -- hold_req_ff low by the time HORIZ BLANK H releases n_term_ff.
+          -- flip-flop) or earlier. Clearing on the same edge as the terminate
+          -- flip-flop keeps hold_req_ff low by the time HORIZ BLANK H
+          -- releases n_term_ff.
           hold_req_ff <= '0';
-        elsif hcnt = 2 and scroll_gate1out = '1' then
-          hold_req_ff <= '1';
+        elsif hcnt = 2 then
+          -- falling edge of H CLK: still on means no terminator was found,
+          -- so turn it off; otherwise start a DMA if the gate says so.
+          hold_req_ff <= (not hold_req_ff) and scroll_gate1out;
         end if;
       end if;
    end process hold_req_proc;
