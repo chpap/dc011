@@ -109,6 +109,7 @@ i8228 I8228_INST(
     .dbin_i(dbin),
     .n_wr_i(n_wr),
     .n_stsb_i(n_stsb),
+    .sync_i(sync),
     .hlda_i(hlda),
     .d_i(dc_o_int),
     .db_i(d_i),
