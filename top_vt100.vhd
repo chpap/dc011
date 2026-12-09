@@ -43,6 +43,15 @@ architecture testbench of top_vt100  is
   signal  clk_locked:    std_ulogic :=  '0';
   signal  clk_16_05:    std_ulogic :=  '0';  -- 80-column dot clock (2/3 of clk_24_07)
   signal  dot_locked:    std_ulogic :=  '0';
+  signal  clk_48:        std_ulogic :=  '0';  -- scan doubler sample clock (2 x clk_24_07)
+  signal  clk_97:        std_ulogic :=  '0';  -- scan doubler VGA pixel clock (4 x clk_24_07)
+  -- native VT100 video from vt100_inst (15.7 kHz)
+  signal  nat_r, nat_g, nat_b: std_logic_vector(3 downto 0);
+  signal  nat_hsync, nat_vsync: std_logic;
+  -- scan-doubled video (31.5 kHz)
+  signal  sd_video:  std_ulogic_vector(1 downto 0);
+  signal  sd_level:  std_logic_vector(3 downto 0);
+  signal  sd_n_hsync, sd_n_vsync: std_ulogic;
   signal  dot_clock:    std_ulogic;
   signal  segment:    std_logic_vector(7 downto 0);
   signal  debug:    std_logic_vector(31 downto 0);
@@ -95,6 +104,8 @@ architecture testbench of top_vt100  is
     clk24_i  : in  std_logic;
     reset_i  : in  std_logic;
     clk16_o  : out std_logic;
+    clk48_o  : out std_logic;
+    clk97_o  : out std_logic;
     locked_o : out std_logic
   );
   end component;
@@ -127,6 +138,8 @@ begin
     clk24_i  => clk_24_07,
     reset_i  => not clk_locked,
     clk16_o  => clk_16_05,
+    clk48_o  => clk_48,
+    clk97_o  => clk_97,
     locked_o => dot_locked
     );
 
@@ -139,11 +152,11 @@ begin
      n_reset_i =>   n_reset_i and clk_locked and dot_locked,
      txd0_o => txd0,
      rxd0_i => rxd0,
-     videor_o => videor,
-     videog_o => videog,
-     videob_o => videob,
-     hsync_o => hsync,
-     vsync_o => vsync,
+     videor_o => nat_r,
+     videog_o => nat_g,
+     videob_o => nat_b,
+     hsync_o => nat_hsync,
+     vsync_o => nat_vsync,
      btnc_i => btnc,
      btnu_i => btnu,
      led_o => open,
@@ -154,6 +167,38 @@ begin
      ps2_data => ps2data,
      debug_o => debug_vt100
     );
+
+   -- VGA output. The VT100 runs at 15.7 kHz, which most VGA monitors do not
+   -- take, so the scan doubler turns it into 31.5 kHz (see scan_doubler.vhd).
+   -- videor(3) / videor(2) carry the DC012 VIDEO OUT 2 / 1 levels (J9_COMP in
+   -- BV4.vhd, already blanked); hsync / vsync are the VT100 horizontal and
+   -- vertical drives, used only as timing references.
+   -- sw(15) on: bypass, native 15.7 kHz timing as before.
+   scan_doubler_inst: entity work.scan_doubler
+     port map(
+       clk_s_i   => clk_48,
+       clk_o_i   => clk_97,
+       video_i   => std_ulogic_vector(nat_r(3 downto 2)),
+       hdrive_i  => nat_hsync,
+       vdrive_i  => nat_vsync,
+       video_o   => sd_video,
+       n_hsync_o => sd_n_hsync,
+       n_vsync_o => sd_n_vsync
+     );
+   -- Grey levels for the two video bits. GUESS: weighted like the VT100
+   -- video mixer resistors (VIDEO 1 through 1.8k, VIDEO 2 through 1.1k, see
+   -- BV4.vhd), scaled so both on = full white. The brightness D/A (DA_CONV)
+   -- is not used yet.
+   with sd_video select sd_level <=
+     "0000" when "00",
+     "0110" when "01",   -- VIDEO 1 only
+     "1001" when "10",   -- VIDEO 2 only
+     "1111" when others;
+   videor <= nat_r when sw(15) = '1' else sd_level;
+   videog <= nat_g when sw(15) = '1' else sd_level;
+   videob <= nat_b when sw(15) = '1' else sd_level;
+   hsync  <= nat_hsync when sw(15) = '1' else sd_n_hsync;
+   vsync  <= nat_vsync when sw(15) = '1' else sd_n_vsync;
 
    ca <= segment(7); cb <= segment(6); cc <= segment(5); cd <= segment(4); 
    ce <= segment(3); cf <= segment(2); cg <= segment(1); dp <= segment(0);

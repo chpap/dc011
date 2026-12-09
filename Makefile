@@ -41,7 +41,7 @@ VT100_VHDL_SOURCES = $(DC0112_SOURCES) $(UART_SOURCES) utils_pkg.vhd xilinx_bloc
 		     74ls273.vhd \
 		     debounce.vhd ps2_keyboard.vhd ps2_keyboard_to_ascii.vhd \
                      BV2.vhd BV3.vhd BV4.vhd BV5.vhd BV6.vhd AVO.vhd vt100.vhd \
-		     clk_mmcme2.vhd clk_plle2.vhd clk_dot_mmcm.vhd decod_component.vhd
+		     clk_mmcme2.vhd clk_plle2.vhd clk_dot_mmcm.vhd scan_doubler.vhd decod_component.vhd
 # Behavioural models of Xilinx primitives, for GHDL simulation only (never
 # synthesis, where the primitives must stay black boxes).
 SIM_MODELS = tb/bufgmux_sim.vhd
@@ -101,7 +101,7 @@ BITSTREAM = $(BUILD_DIR)/$(PROJECT).bit
 FILENAME_V =$(BUILD_DIR)/$(PROJECT).v
 
 
-.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf
+.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf scan_doubler
 all: $(BITSTREAM)
 
 # 1. Σύνθεση (VHDL -> JSON) μέσω GHDL plugin
@@ -237,6 +237,21 @@ dc011_linebuf:
 	  c=$$(echo $$m | cut -d, -f1); w=$$(echo $$m | cut -d, -f2); \
 	  echo "== DC011 line buffer: 132col $$c  double-width $$w"; \
 	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc011_linebuf_tb -gCOLS132=$$c -gDW=$$w --ieee-asserts=disable || exit 1; \
+	done
+
+# Self-checking scan doubler test (tb/scan_doubler_tb.vhd), driven by the
+# DC011. Each entry: the two DC011 mode writes, expected output lines per
+# field, interlaced flag (fields then alternate +-1 line).
+SCAN_DOUBLER_MODES = 0,2,524,0 1,2,524,0 2,0,525,1 2,1,525,1 0,3,630,0 1,3,630,0
+scan_doubler:
+	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(DC0112_SOURCES) scan_doubler.vhd tb/scan_doubler_tb.vhd
+	$(GHDL_CMD) -e $(GHDL_FLAGS) scan_doubler_tb
+	@for m in $(SCAN_DOUBLER_MODES); do \
+	  a=$$(echo $$m | cut -d, -f1); b=$$(echo $$m | cut -d, -f2); \
+	  l=$$(echo $$m | cut -d, -f3); i=$$(echo $$m | cut -d, -f4); \
+	  echo "== scan doubler: writes $$a,$$b  lines/field $$l  interlaced $$i"; \
+	  $(GHDL_CMD) -r $(GHDL_FLAGS) scan_doubler_tb -gMODE_A=$$a -gMODE_B=$$b \
+	    -gFIELD_LINES=$$l -gINTERLACED=$$i --ieee-asserts=disable || exit 1; \
 	done
 
 dc012:
