@@ -101,7 +101,7 @@ BITSTREAM = $(BUILD_DIR)/$(PROJECT).bit
 FILENAME_V =$(BUILD_DIR)/$(PROJECT).v
 
 
-.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf dc012_dma dc012_scroll bv5_video nvr i8228
+.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf dc012_dma dc012_scroll bv5_video nvr i8228 dc012_noterm
 all: $(BITSTREAM)
 
 # 1. Σύνθεση (VHDL -> JSON) μέσω GHDL plugin
@@ -252,6 +252,20 @@ dc012_dma:
 	  c=$$(echo $$m | cut -d, -f1); w=$$(echo $$m | cut -d, -f2); h=$$(echo $$m | cut -d, -f3); \
 	  echo "== DC012 DMA: 132col $$c  double-width $$w  double-height $$h"; \
 	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc012_dma_tb -gCOLS132=$$c -gDWLINE=$$w -gDHLINE=$$h \
+	    --ieee-asserts=disable || exit 1; \
+	done
+
+# DC012 DMA with no terminator in screen RAM (tb/dc012_noterm_tb.vhd), as
+# after the power-up RAM test: HOLD REQ must drop at the next H CLK so the CPU
+# keeps running. Each entry: 132-column flag, double width, double height,
+# scroll attribute.
+DC012_NOTERM_MODES = 0,0,0,0 1,0,0,0 0,1,0,0 0,0,1,0 0,0,2,0 0,0,1,1 1,0,1,1 0,1,0,1
+dc012_noterm:
+	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(DC0112_SOURCES) tb/dc012_noterm_tb.vhd
+	$(GHDL_CMD) -e $(GHDL_FLAGS) dc012_noterm_tb
+	@for m in $(DC012_NOTERM_MODES); do \
+	  c=$$(echo $$m | cut -d, -f1); w=$$(echo $$m | cut -d, -f2); h=$$(echo $$m | cut -d, -f3); r=$$(echo $$m | cut -d, -f4); \
+	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc012_noterm_tb -gCOLS132=$$c -gDWLINE=$$w -gDHLINE=$$h -gSCROLL=$$r \
 	    --ieee-asserts=disable || exit 1; \
 	done
 
