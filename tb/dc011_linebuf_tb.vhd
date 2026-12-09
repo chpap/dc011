@@ -17,11 +17,10 @@
 --   * sampled at 100 MHz like the block RAM, each tag is written to one
 --     address only
 --
--- It also counts (without failing) characters written to the same address
--- as the character before. That comes from the LBA decode in hor_counter,
--- not from the write timing: in 132 columns, when bits 7 and 1 of the
--- horizontal count are both set, bit 0 is masked out of LBA, so two
--- neighbouring characters share an address twice per line.
+--   * every character of a scan line is written to a different address
+--   * the address sequence is the one in the VT100 Technical Manual,
+--     Figures 4-6-10 (80 columns) and 4-6-11 (132 columns): each half scan
+--     starts when LBA 7 changes and the two halves differ only in LBA 7
 --
 -- Generics: COLS132 (1 = 132 columns), DW (1 = double width on every other
 -- line, forced on the DC011 double_width flip-flop during horizontal
@@ -52,6 +51,29 @@ architecture sim of dc011_linebuf_tb is
   signal LBA           : std_ulogic_vector(7 downto 0);
   signal dot, cclk, nwlb, vsr, nald, nhd, hbl, vrst, vdr, nvbl, csync, acnt : std_ulogic;
   signal tag           : natural := 0;
+
+  -- LBA 6..0 for one half scan, from the manual's figures (LBA 7 = 1 there;
+  -- the other half is the same with LBA 7 = 0)
+  type lba_seq_t is array (natural range <>) of natural;
+  constant SEQ80 : lba_seq_t := (
+    150, 149, 183, 146, 145, 144, 154, 153, 152, 130, 129, 128, 138, 137, 136,
+    178, 177, 176, 186, 185, 184, 162, 161, 160, 170, 169, 168, 210, 209, 208,
+    218, 217, 216, 194, 193, 192, 202, 201, 200, 242, 241, 240, 250, 249, 248,
+    226, 225, 224, 234, 233, 232);
+  constant SEQ132 : lba_seq_t := (
+    182, 151, 150, 149, 183, 148, 147, 146, 145, 144, 156, 155, 154, 153, 152,
+    132, 131, 130, 129, 128, 140, 139, 138, 137, 136, 180, 179, 178, 177, 176,
+    188, 187, 186, 185, 184, 164, 163, 162, 161, 160, 172, 171, 170, 169, 168,
+    212, 211, 210, 209, 208, 220, 219, 218, 217, 216, 196, 195, 194, 193, 192,
+    204, 203, 202, 201, 200, 244, 243, 242, 241, 240, 252, 251, 250, 249, 248,
+    228, 227, 226, 225, 224, 236, 235, 234, 233, 232);
+  function expected_lba(pos : natural; lba7 : std_ulogic) return std_ulogic_vector is
+    variable v : unsigned(7 downto 0);
+  begin
+    if COLS132 = 1 then v := to_unsigned(SEQ132(pos), 8); else v := to_unsigned(SEQ80(pos), 8); end if;
+    v(7) := lba7;
+    return std_ulogic_vector(v);
+  end function;
   signal done          : boolean := false;
 begin
   clk24  <= not clk24  after T24 / 2 when not done;
@@ -114,11 +136,16 @@ begin
   -- event-based checks
   check: process
     variable t_lba, t_tag, t_ws, t_we : time := 0 ns;
-    variable lba_w, last_lba          : std_ulogic_vector(7 downto 0);
+    variable lba_w                    : std_ulogic_vector(7 downto 0);
     variable tag_w                    : natural;
     variable in_write                 : boolean := false;
-    variable have_last                : boolean := false;
-    variable n_w, errors, n_same      : integer := 0;
+    variable n_w, errors              : integer := 0;
+    variable half_len                 : natural;
+    variable pos                      : integer := -1;   -- -1: not aligned yet
+    variable n_seq                    : integer := 0;
+    variable lba7_prev                : std_ulogic := 'U';
+    type used_t is array (0 to 255) of boolean;
+    variable used                     : used_t := (others => false);
     variable reported                 : integer := 0;
 
     procedure fail(msg : string) is
@@ -130,11 +157,18 @@ begin
       end if;
     end procedure;
   begin
+    if COLS132 = 1 then half_len := SEQ132'length; else half_len := SEQ80'length; end if;
     wait for 50 us;                                  -- after the mode writes
     while now < T_RUN loop
       wait on LBA, tag, nwlb for T_RUN - now;
 
       if LBA'event then
+        -- a new half scan starts when LBA 7 changes, a new scan when it rises
+        if LBA(7) /= lba7_prev and lba7_prev /= 'U' then
+          pos := 0;
+          if LBA(7) = '1' then used := (others => false); end if;
+        end if;
+        lba7_prev := LBA(7);
         if in_write then
           fail("LBA changed during a line buffer write, " & time'image(now - t_ws) & " after it started");
         elsif t_we > 0 ns and now - t_we < MARGIN then
@@ -159,25 +193,37 @@ begin
         if now - t_tag < MARGIN then
           fail("line buffer write started " & time'image(now - t_tag) & " after the data changed");
         end if;
-        if have_last and LBA = last_lba then
-          n_same := n_same + 1;
+        if pos >= 0 then
+          if used(to_integer(unsigned(LBA))) then
+            fail("character " & integer'image(tag) & " written to address "
+              & integer'image(to_integer(unsigned(LBA))) & ", already used in this scan line");
+          end if;
+          used(to_integer(unsigned(LBA))) := true;
+          if pos >= half_len then
+            fail("more than " & integer'image(half_len) & " characters in a half scan");
+          elsif LBA /= expected_lba(pos, LBA(7)) then
+            fail("half scan position " & integer'image(pos) & ": LBA "
+              & integer'image(to_integer(unsigned(LBA))) & ", manual has "
+              & integer'image(to_integer(unsigned(expected_lba(pos, LBA(7))))));
+          end if;
+          pos := pos + 1;
+          n_seq := n_seq + 1;
         end if;
         in_write := true; t_ws := now; lba_w := LBA; tag_w := tag;
       end if;
 
       if nwlb'event and nwlb = '1' and in_write then
         in_write := false; t_we := now; n_w := n_w + 1;
-        last_lba := lba_w; have_last := true;
       end if;
     end loop;
 
-    if n_w = 0 then
+    if n_w = 0 or n_seq = 0 then
       fail("no line buffer writes seen");
     end if;
     if errors = 0 then
       report "DC011 LINE BUFFER PASSED (132=" & integer'image(COLS132) & " dw=" & integer'image(DW)
-        & ", " & integer'image(n_w) & " writes, " & integer'image(n_same)
-        & " written to the same address as the previous character)";
+        & ", " & integer'image(n_w) & " writes, " & integer'image(n_seq)
+        & " checked against the manual's LBA sequence)";
     else
       report "DC011 LINE BUFFER FAILED with " & integer'image(errors) & " error(s) in "
         & integer'image(n_w) & " writes (132=" & integer'image(COLS132) & " dw=" & integer'image(DW) & ")"
