@@ -48,6 +48,7 @@ architecture rtl of BV2 is
 	signal wren: std_ulogic_vector(2 downto 0):=(others => '0');
 	signal D_ROM: std_ulogic_vector(7 downto 0);
         signal BV2_NVR_WR_L: std_ulogic;
+        signal nvr_din, nvr_dout: std_logic;
         signal wren_null: std_ulogic := 'Z';
 begin
 -----  IO MEMORY DECODER -----
@@ -89,12 +90,20 @@ begin
     end process nvr_latch_proc; 
   BV2_n_SPDS_o <= nvr_latch(5);
 
-  -- BV2_NVR_DATA_H_o <= nvr_latch (0);
+  -- NVR data line (BV2 sheet, E29/E48; polarity as in MAME's vt100.cpp,
+  -- checked against the firmware's NVR routine at 18A3-19ED). The line is
+  -- negative logic: latch D0 = 0 drives a logical 1 into the ER1400.
+  -- C2 high (Read, Shift Data Out, Standby, Not Used) releases the line,
+  -- so the chip's output can drive it. The line is open collector, so it
+  -- is the AND of what the latch and the chip drive, and E48 inverts it
+  -- onto NVR DATA H: a stored 1 reads back as 0.
+  nvr_din <= '1' when nvr_latch(2) = '1' else not nvr_latch(0);
+  BV2_NVR_DATA_H_o <= not (nvr_din and nvr_dout);
   ER1400_INST: er1400 port map(
-       data_i => nvr_latch(0),
-       data_o => BV2_NVR_DATA_H_o,
+       data_i => nvr_din,
+       data_o => nvr_dout,
        clk_i => not LBA_i(7),
-       c_i => nvr_latch(3 downto 1)
+       c_i => nvr_latch(3 downto 1)   -- (C3, C2, C1)
   );
 
 -------------------------
