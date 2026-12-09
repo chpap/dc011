@@ -242,16 +242,17 @@ dc011_linebuf:
 # Self-checking DC012 DMA test (tb/dc012_dma_tb.vhd), DC011 and DC012 wired as
 # on sheet BV4: scan count sequence, one HOLD REQ per 10 scans lasting until
 # the terminator, one ADDR LD per DMA, DC011 ADDR CNT priming pulses and
-# double width. Each entry: 132-column flag,
-# double-width lines.
-DC012_DMA_MODES = 0,0 0,1 1,0 1,1
+# double width and height. Each entry: 132-column flag, double-width lines,
+# double-height lines (1 = top half, 2 = bottom half).
+DC012_DMA_MODES = 0,0,0 0,1,0 1,0,0 1,1,0 0,0,1 0,0,2 1,0,1 1,0,2
 dc012_dma:
 	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(DC0112_SOURCES) tb/dc012_dma_tb.vhd
 	$(GHDL_CMD) -e $(GHDL_FLAGS) dc012_dma_tb
 	@for m in $(DC012_DMA_MODES); do \
-	  c=$$(echo $$m | cut -d, -f1); w=$$(echo $$m | cut -d, -f2); \
-	  echo "== DC012 DMA: 132col $$c  double-width $$w"; \
-	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc012_dma_tb -gCOLS132=$$c -gDWLINE=$$w --ieee-asserts=disable || exit 1; \
+	  c=$$(echo $$m | cut -d, -f1); w=$$(echo $$m | cut -d, -f2); h=$$(echo $$m | cut -d, -f3); \
+	  echo "== DC012 DMA: 132col $$c  double-width $$w  double-height $$h"; \
+	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc012_dma_tb -gCOLS132=$$c -gDWLINE=$$w -gDHLINE=$$h \
+	    --ieee-asserts=disable || exit 1; \
 	done
 
 # Self-checking DC012 scroll zone test (tb/dc012_scroll_tb.vhd): entering a

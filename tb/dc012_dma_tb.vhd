@@ -7,10 +7,10 @@
 -- the end of a line. D WIDTH L / D HEIGHT L are fixed for every line.
 --
 -- Checks, after the first VERT RESET:
---   * scan count at each rising edge of HORIZ BLANK H follows TM Table 4-6-3
---     for normal lines: 15, 0, 1, ... 8, 15, 0, ...  (divide-by-10 counters)
---   * HOLD REQ H rises only on the scan whose scan count is 15 (the first scan
---     of a character line), so every 10 scans, and never anywhere else
+--   * scan count in each horizontal blank (after HOLD REQ H on the first
+--     scan of a line) follows TM Table 4-6-3 for normal lines: 15, 0, 1, ... 8, 15, 0, ...  (divide-by-10 counters)
+--   * HOLD REQ H rises only on the first scan of a character line (scan count 15
+--     for normal lines), so every 10 scans, and never anywhere else
 --     (no glitch pulses)
 --   * HOLD REQ H lasts until the terminator: NCH + 1 character clocks, plus 2
 --     on double-width lines (TM 4.6.3.7)
@@ -21,7 +21,13 @@
 --   * DC011 double width: DW H stored by ADDR LD L takes effect at the next
 --     HOLD REQ H (TM 4.6.2.12)
 --
--- Generics: COLS132 = 1 for 132 columns, DWLINE = 1 for double-width lines.
+--   * on double-height lines the scan count follows the top or bottom half
+--     column of Table 4-6-3, with D HEIGHT L / D WIDTH L = 0 1 for the top
+--     half and 0 0 for the bottom half (TM Figure 4-7-2)
+--
+-- Generics: COLS132 = 1 for 132 columns, DWLINE = 1 for double-width lines,
+-- DHLINE = 1 / 2 for double-height top / bottom half lines (double height
+-- implies double width).
 -- Run with:  make dc012_dma
 -- ============================================================================
 library ieee;
@@ -30,7 +36,7 @@ use ieee.numeric_std.all;
 use work.dc0112_pkg.all;
 
 entity dc012_dma_tb is
-  generic (COLS132 : integer := 0; DWLINE : integer := 0);
+  generic (COLS132 : integer := 0; DWLINE : integer := 0; DHLINE : integer := 0);
 end entity;
 
 architecture sim of dc012_dma_tb is
@@ -47,6 +53,23 @@ architecture sim of dc012_dma_tb is
   signal n_term, n_dh, n_dw : std_ulogic := '1';
   signal dw_h : std_ulogic;
   signal done : boolean := false;
+  -- double width in effect: double-width or double-height lines
+  function wide_f return integer is
+  begin
+    if DWLINE = 1 or DHLINE > 0 then return 1; end if;
+    return 0;
+  end function;
+  constant WIDE : integer := wide_f;
+  -- Table 4-6-3 scan count sequences, from the first scan of a line
+  type seq_t is array (0 to 9) of integer;
+  constant SEQ_NORMAL : seq_t := (15, 0, 1, 2, 3, 4, 5, 6, 7, 8);
+  constant SEQ_TOP    : seq_t := (15, 15, 0, 0, 1, 1, 2, 2, 3, 3);
+  constant SEQ_BOTTOM : seq_t := (4, 4, 5, 5, 6, 6, 7, 7, 8, 8);
+  function seq return seq_t is
+  begin
+    if DHLINE = 1 then return SEQ_TOP; elsif DHLINE = 2 then return SEQ_BOTTOM; end if;
+    return SEQ_NORMAL;
+  end function;
 begin
   clk24  <= not clk24  after T24 / 2 when not done;
   clk100 <= not clk100 after 5 ns    when not done;
@@ -61,7 +84,8 @@ begin
     wait;
   end process;
 
-  n_dw <= '0' when DWLINE = 1 else '1';
+  n_dh <= '0' when DHLINE > 0 else '1';
+  n_dw <= '0' when DWLINE = 1 or DHLINE = 2 else '1';
   dw_h <= n_dw nand n_dh;
 
   u11: dc011 port map (clk_i => clk100, clk24_i => clk24, clk16_i => clk16, n_rst_i => '1',
@@ -104,29 +128,36 @@ begin
 
   check: process
     variable errors   : integer := 0;
-    variable expect   : integer := 15;   -- expected scan count
+    variable k        : integer := 0;    -- scan of the character line, 0 .. 9
+    variable expect   : integer;         -- expected scan count
     variable scnt     : integer;
     variable rows     : integer := 0;
     variable ncc, nld : integer;
     variable nac_blank : integer;
     variable dw_exp   : std_ulogic := '0';
     alias dwsig is << signal .dc012_dma_tb.u11.double_width : std_ulogic >>;
-    variable hold_len : integer := NCH + 1 + 2 * DWLINE;
+    variable hold_len : integer := NCH + 1 + 2 * WIDE;
   begin
     wait until falling_edge(vrst);
     while rows < NROW loop
       wait until rising_edge(hbl) or rising_edge(hold_req);
       if rising_edge(hold_req) then
-        report "HOLD REQ outside the scan-count-15 window" severity error;
+        report "HOLD REQ outside the first scan of a line" severity error;
         errors := errors + 1;
       else
         wait for 1 ns;
-        scnt := to_integer(unsigned(sc));
-        if scnt /= expect then
-          report "scan count " & integer'image(scnt) & ", expected " & integer'image(expect) severity error;
-          errors := errors + 1;
+        -- the scan count of the first scan of a line is checked after HOLD
+        -- REQ H rises, when the line's own attributes are in the second
+        -- latch (still inside the blank)
+        expect := seq(k);
+        if k /= 0 then
+          scnt := to_integer(unsigned(sc));
+          if scnt /= expect then
+            report "scan count " & integer'image(scnt) & ", expected " & integer'image(expect) severity error;
+            errors := errors + 1;
+          end if;
         end if;
-        if scnt = 15 then
+        if k = 0 then
           -- first scan of a character line: HOLD REQ must come in this blank
           wait until rising_edge(hold_req) or falling_edge(hbl);
           if hold_req /= '1' then
@@ -134,8 +165,14 @@ begin
             errors := errors + 1;
           else
             ncc := 0; nld := 0; nac_blank := 0;
-            if DWLINE = 1 then dw_exp := '1'; else dw_exp := '0'; end if;
+            if WIDE = 1 then dw_exp := '1'; else dw_exp := '0'; end if;
             wait for 1 ns;
+            scnt := to_integer(unsigned(sc));
+            if scnt /= expect or hbl /= '1' then
+              report "first scan of a line: scan count " & integer'image(scnt) & ", expected " &
+                integer'image(expect) severity error;
+              errors := errors + 1;
+            end if;
             if dwsig /= dw_exp then
               report "DC011 double_width is " & std_ulogic'image(dwsig) & ", expected "
                 & std_ulogic'image(dw_exp) severity error;
@@ -147,9 +184,9 @@ begin
               if falling_edge(nald) then nld := nld + 1; end if;
               if rising_edge(acnt) and hbl = '1' then nac_blank := nac_blank + 1; end if;
             end loop;
-            if nac_blank /= 3 - 2 * DWLINE then
+            if nac_blank /= 3 - 2 * WIDE then
               report integer'image(nac_blank) & " ADDR CNT pulses before HORIZ BLANK fell, expected "
-                & integer'image(3 - 2 * DWLINE) severity error;
+                & integer'image(3 - 2 * WIDE) severity error;
               errors := errors + 1;
             end if;
             -- ADDR LD L follows the end of HOLD REQ
@@ -169,11 +206,11 @@ begin
             rows := rows + 1;
           end if;
         end if;
-        if expect = 15 then expect := 0; elsif expect = 8 then expect := 15; else expect := expect + 1; end if;
+        k := (k + 1) mod 10;
       end if;
     end loop;
     if errors = 0 then
-      report "DC012 DMA PASSED (132=" & integer'image(COLS132) & " dw=" & integer'image(DWLINE)
+      report "DC012 DMA PASSED (132=" & integer'image(COLS132) & " dw=" & integer'image(DWLINE) & " dh=" & integer'image(DHLINE)
         & ", " & integer'image(NROW) & " character lines)";
     else
       report "DC012 DMA FAILED: " & integer'image(errors) & " errors" severity failure;

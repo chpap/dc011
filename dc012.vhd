@@ -62,6 +62,7 @@ architecture behaviour of dc012 is
    signal current_beam_code: beam_code_type;
    signal vid_in:  std_ulogic := '0';
    signal scan_cnt:  std_ulogic_vector(3 downto 0) := (others => '0');
+   signal scan_base:  std_ulogic_vector(3 downto 0) := (others => '0');
 
 
 
@@ -250,21 +251,31 @@ begin
     reverse_field_ff <= TMP_reverse_field_ff;
     basic_attribute <= TMP_basic_attribute;
   end process command_decode;
-  --SCAN_COUNT_SEQ
-  scan_count_proc: process (hblank_i) is
+  --SCAN_COUNT_SEQ (TM 4.6.3.4)
+  -- The Counter In Use is held at the rising edge of HORIZ BLANK H, and the
+  -- scan count math is applied to it with the second line attribute latch
+  -- (latch2). latch2 changes at the rising edge of HOLD REQ H, still inside
+  -- the horizontal blank, so the first scan of a line already uses that
+  -- line's attributes. Registering the result at HORIZ BLANK H, as before,
+  -- gave the first scan of a line the previous line's attributes: the first
+  -- scan of a bottom half came out as 15 (blank) instead of 4.
+  scan_base_proc: process (hblank_i) is
     begin
     if rising_edge(hblank_i) then
-      case latch2 is -- dh dw
-      -- double height top half
-      when "00" => scan_cnt <= (('0' & scroll_mux_out(3 downto 1)) - 1);
-      -- double height bottom half
-      when "01" => scan_cnt <= (('0' & scroll_mux_out(3 downto 1)) + 4);
-      --when others => scan_cnt <= (scroll_mux_out - 1) mod 16;
-      -- no double height
-      when others => scan_cnt <= scroll_mux_out - 1;
-      end case;
-     end if;
-    end process scan_count_proc;
+      scan_base <= scroll_mux_out;
+    end if;
+  end process scan_base_proc;
+  -- latch2 = D HEIGHT L & D WIDTH L, from bits 6 and 5 of the high address
+  -- byte. TM Figure 4-7-2: 0 1 is the top half and 0 0 the bottom half of a
+  -- double-height line (as in MAME's vtvideo.cpp); the two used to be the
+  -- other way round.
+  with latch2 select scan_cnt <=
+    -- double height top half: divide by 2, subtract 1
+    ('0' & scan_base(3 downto 1)) - 1 when "01",
+    -- double height bottom half: divide by 2, add 4
+    ('0' & scan_base(3 downto 1)) + 4 when "00",
+    -- no double height: subtract 1 modulo 16
+    scan_base - 1 when others;
     scan_cnt_o <= scan_cnt;
   
 
