@@ -26,7 +26,8 @@ architecture behaviour of dc011 is
   signal hertz60: std_ulogic := '1';
   signal reset_count: std_ulogic := '0';
   signal reset_count2: std_ulogic := '0';
-  signal n_Q_tmp: std_ulogic;
+  signal dw_hold: std_ulogic := '0';
+  signal acnt_phase: std_ulogic := '0';
   signal clk_hf: std_ulogic;
   signal clk_2hf: std_ulogic;
   signal char_clk_half: std_ulogic := '0';
@@ -37,7 +38,8 @@ architecture behaviour of dc011 is
   signal vsr_ld_single_delayed: std_ulogic;
   signal vsr_ld_tmp_l: std_ulogic := '0';
   signal vsr_ld_tmp_h: std_ulogic := '0';
-  signal n_vrst: std_ulogic;
+  signal n_vrst: std_ulogic := '1';
+  signal n_vrst_dec: std_ulogic;
   signal dot_clock: std_ulogic := '0';
   signal char_clk: std_ulogic := '0';
   signal write_lb: std_ulogic;
@@ -136,8 +138,20 @@ begin
         hertz60_i => hertz60,
         div_o => vcdiv_out,
         rst_i => reset_count,
-        n_vrst_o => n_vrst
+        n_vrst_o => n_vrst_dec
     );
+    -- VERT RESET is a decode of the horizontal and vertical ripple counters
+    -- (ver_counter), so it can glitch while they settle. Like HORIZ BLANK
+    -- and HORIZ DRIVE (htiming) it goes through a flip-flop on the
+    -- single-width dot clock before anything uses it.
+    vrst_reg_proc: process (dot_clock_s, reset_count)
+    begin
+      if reset_count = '1' then
+        n_vrst <= '1';
+      elsif rising_edge(dot_clock_s) then
+        n_vrst <= n_vrst_dec;
+      end if;
+    end process vrst_reg_proc;
     htiming_inst: htiming
     port map (
         clk_i => clk_hf,
@@ -176,18 +190,26 @@ begin
        dot_div_i => dot_div,
        hcdiv_i => hcdiv_out
     );
-    SR_FF_1: SR_FF_p_s -- negative triggered
-      port map(
-       D => not dw_i,
-       S => addr_ld,
-       clk_i => not n_vrst,
-       Q => open,
-       n_Q => n_Q_tmp
-      );
+    -- DW holding flip-flop (TM 4.6.2.12): ADDR LD L stores DW H at the end
+    -- of each DMA and VERT RESET H clears it. It is clocked at the end of the
+    -- ADDR LD L pulse (CHAR CLK falling), half a character after the
+    -- character latches changed, so DW H is stable. It used to be clocked by
+    -- VERT RESET and held set by ADDR LD, so it never stored DW H and
+    -- double width never took effect.
+    dw_hold_proc: process (addr_ld, n_vrst)
+    begin
+      if n_vrst = '0' then
+        dw_hold <= '0';
+      elsif falling_edge(addr_ld) then
+        dw_hold <= dw_i;
+      end if;
+    end process dw_hold_proc;
+    -- second flip-flop: the stored DW H takes effect at the rising edge of
+    -- HOLD REQ H, at the start of the next DMA
     D_FF_1: D_FF_n
       port map(
        n_clk_i => not hold_req,
-       D => n_Q_tmp,
+       D => dw_hold,
        Q => double_width 
       );
     JK_FF_2: JK_FF_n -- 74ls73
@@ -316,7 +338,21 @@ begin
   -- be '1' while hold_req is '1', so hold_req adds nothing to the AND term;
   -- without it, hold_req changes reach the output only through
   -- addr_cnt_mask, one input at a time, and no dip is possible.
-  addr_count_o <= char_clk or not addr_cnt_mask;
+  --
+  -- On double-width lines every other ADDR CNT pulse is deleted, beginning
+  -- with the first (TM 4.6.2.4, Figure 4-6-8). acnt_phase toggles on each
+  -- CHAR CLK rising edge while the count is enabled, so it is stable during
+  -- each low pulse; addr_cnt_mask and double_width also change only while
+  -- CHAR CLK is high, so the output still cannot dip.
+  acnt_phase_proc: process (char_clk, addr_cnt_mask)
+  begin
+    if addr_cnt_mask = '0' then
+      acnt_phase <= '0';
+    elsif rising_edge(char_clk) then
+      acnt_phase <= not acnt_phase;
+    end if;
+  end process acnt_phase_proc;
+  addr_count_o <= char_clk or not addr_cnt_mask or (double_width and not acnt_phase);
   --addr_count_o <= ( ( char_clk and not hblank and hold_req )  or (hblank and not addr_cnt_on) or vrst_o) ;
   --addr_count_o <=   ((addr_cnt_on or  hold_req) and (char_clk  )) when double_width = '0'
   --		    else  ((addr_cnt_on or  hold_req) and (char_clk  and   (not hblank) and char_clk_half));

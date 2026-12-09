@@ -20,12 +20,32 @@ end entity htiming;
 architecture rtl of htiming is
     signal    hblank :  std_ulogic := '0';
     signal    hdrive:  std_ulogic := '0';
+    signal    last_in_group:  std_ulogic;
+    signal    hblank_r:  std_ulogic := '0';
+    signal    n_hdrive_r:  std_ulogic := '1';
 begin
     process_hdrive: process (div_in) is
     begin
       hdrive <= (div_in(8) xor div_in(7)) and not(div_in(8) and not div_in(7) and div_in(6) and div_in(5) and div_in(4));
     end process process_hdrive;
-    n_hdrive_o <= not hdrive; 
+    -- HORIZ DRIVE and HORIZ BLANK are decodes of the ripple horizontal
+    -- counter (hor_counter: each stage is clocked by the one before), so the
+    -- decodes can glitch while the stages settle after a CHAR CLK edge. They
+    -- leave the chip through flip-flops on the single-width dot clock
+    -- (extra_clk_i), one dot after the counter changed, so the outputs
+    -- cannot glitch. ADDR CNT ON below stays on the raw decode: it is
+    -- synchronised inside dc011.
+    out_reg_proc: process (extra_clk_i, rst_i) is
+    begin
+      if rst_i = '1' then
+        hblank_r <= '0';
+        n_hdrive_r <= '1';
+      elsif rising_edge(extra_clk_i) then
+        hblank_r <= hblank;
+        n_hdrive_r <= not hdrive;
+      end if;
+    end process out_reg_proc;
+    n_hdrive_o <= n_hdrive_r;
 
     -- TODO simplify hblank
     process_hblank: process (div_in) is
@@ -42,10 +62,17 @@ begin
 
 
     end process process_hblank; 
-    hblank_o <= hblank and not rst_i;
+    hblank_o <= hblank_r;
 
-    process_addr_cnt_on: process (div_in,hblank) is
+    last_in_group <= '1' when (mode80_i = '1' and div_in(2 downto 0) = "010") or
+                              (mode80_i = '0' and div_in(2 downto 0) = "100") else '0';
+    process_addr_cnt_on: process (div_in,hblank,last_in_group) is
     begin
+	-- ADDR CNT ON H must allow exactly three ADDR CNT pulses before
+	-- HORIZ BLANK H falls, in both column modes (TM 4.6.2.4, Figure 4-6-8).
+	-- It starts on the last character of a first-stage group: count 2 of
+	-- 0..2 in 80 columns, count 4 of 0..4 in 132 columns. The old decode
+	-- started at count 2 in both modes, which gave 5 pulses in 132 columns.
 	addr_cnt_on_o <=  (hblank and 
 			  (
 			     div_in(5) and not div_in(4) 
@@ -53,7 +80,7 @@ begin
 			     (
 			       div_in(3)
 			       or 
-			       (not div_in(3) and not div_in(2) and div_in(1))
+			       (not div_in(3) and last_in_group)
 		             )
 		           )
                          );

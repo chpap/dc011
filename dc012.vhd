@@ -62,14 +62,14 @@ architecture behaviour of dc012 is
    signal current_beam_code: beam_code_type;
    signal vid_in:  std_ulogic := '0';
    signal scan_cnt:  std_ulogic_vector(3 downto 0) := (others => '0');
+   signal scan_base:  std_ulogic_vector(3 downto 0) := (others => '0');
 
 
 
    signal basic_attribute: basic_attr_type := ATTR_NONE;
-   signal char_attr_vector : std_ulogic_vector(3 downto 0) := "0000";
    signal vidout : std_ulogic_vector(1 downto 0) := "00";
-   signal latch1: std_ulogic_vector(2 downto 0) := "000";
-   signal latch2: std_ulogic_vector(1 downto 0) := "00";
+   signal latch1: std_ulogic_vector(2 downto 0) := "011";
+   signal latch2: std_ulogic_vector(1 downto 0) := "11";
    signal offset_counter: std_ulogic_vector(3 downto 0) := "0000";
    signal scan_counter: std_ulogic_vector(3 downto 0) := "0000";
    signal character_effect: std_ulogic;
@@ -77,26 +77,28 @@ architecture behaviour of dc012 is
    signal scroll_mux_out: std_ulogic_vector(3 downto 0);
    signal scroll_latch_L: std_ulogic_vector(1 downto 0) := "00";
    signal scroll_latch_H: std_ulogic_vector(1 downto 0) := "00";
-   signal H_CLK3: std_ulogic := '0';
-   signal H_CLK2: std_ulogic := '0';
+   -- character clocks since HORIZ BLANK H rose (0 outside blanking, saturates)
+   signal hcnt: integer range 0 to 7 := 0;
    signal new_scrol_zone_out: std_ulogic := '0';
-   signal H_CLK: std_ulogic;
    -- signal hblank_delayed2: std_ulogic;
    signal blink_ff: std_ulogic := '0';
    signal reverse_field_ff: std_ulogic := '0';
    signal vfreq_intr_ff: std_ulogic := '0';
    signal intr_clear: std_ulogic := '0';
    signal hblank_ff: std_ulogic := '0';
-   signal n_hblank_dc12: std_ulogic;
+   signal hblank_dc12: std_ulogic := '0';
+   signal post_term: std_ulogic;
+   signal attr_rv: std_ulogic := '0';
+   signal attr_n_ul, attr_n_bold, attr_n_blink: std_ulogic := '1';
+   signal rv_reverse, rv_underline, reverse, bold_on, blink_on, ul_active: std_ulogic;
    signal n_term_ff: std_ulogic := '0';
    signal vid_in_delayed: std_ulogic := '0';
    signal scroll_gate1out: std_ulogic;
    signal hreq_gate1out: std_ulogic;
    signal hreq_gate1out_delayed: std_ulogic;
    signal hold_req_int: std_ulogic := '0';
-   signal clk_scroll: std_ulogic;
-   signal boundary_detect: std_ulogic;
-   signal vid_out_state: std_ulogic_vector(1 downto 0);
+   signal hold_req_ff: std_ulogic := '0';
+   signal clk_scroll: std_ulogic := '0';
    component latch1_comp is
     Port ( clk_i: in  STD_LOGIC; -- Το γρήγορο κύριο ρολόι
            n_addr_ld_i, vrst_i : in  std_ulogic;
@@ -106,14 +108,6 @@ architecture behaviour of dc012 is
    end component;
 begin
     -- DELAYS
-    delay_inst3: delay
-    generic map(CYCLES => 3, WIDTH => 1)
-    port map(clk => char_clk_i,
-         rst => not n_rst_i,
-         en  => '1',
-         input => ""&hblank_i, 
-         output(0) => H_CLK
-    );
     --delay_inst32: delay
     --generic map(CYCLES => 2, WIDTH => 1)
     --port map(clk => char_clk_i,
@@ -131,7 +125,7 @@ begin
          output(0) => hreq_gate1out_delayed 
     );
     delay_stretch: delay
-    generic map(CYCLES => 2, WIDTH => 1)
+    generic map(CYCLES => 1, WIDTH => 1)
     port map(clk => dot_clock_i,
          rst => not n_rst_i,
          en  => '1',
@@ -150,7 +144,9 @@ begin
   latch1_proc: process (n_addr_ld_i,vrst_i) is
     begin
      if( vrst_i = '1' ) then
-          latch1 <= (others => '0');
+          -- VERT RESET H clears the line attributes (TM 4.6.2.10): no scroll,
+          -- and D HEIGHT L / D WIDTH L inactive (high), i.e. a normal line
+          latch1 <= "011";
       elsif falling_edge(n_addr_ld_i) then
           latch1 <= ( revvid_i & n_d_h_i & n_d_w_i );
       end if;
@@ -165,16 +161,52 @@ begin
   end process latch2_proc;
 
 
---
---  -- SCAn COUNTER
-  scan_counter_proc: process (H_CLK3,vrst_i,scroll_latch_L,scroll_latch_H) is
+
+  -- HORIZONTAL TIME REFERENCE (TM 4.6.3.6)
+  -- A small counter started by HORIZ BLANK H and clocked by CHAR CLK. All the
+  -- per-scan events below happen on CHAR CLK rising edges, at fixed counts
+  -- after HORIZ BLANK H rises, so nothing is clocked by a decoded signal:
+  --   hcnt 1 -> 2 : boundary detect clocks the scroll flip-flop
+  --   hcnt 2 -> 3 : HOLD REQUEST is set (three character times after
+  --                 HORIZ BLANK H, TM Figure 4-6-8)
+  --   hcnt 3 -> 4 : the scan and offset counters advance to the next scan
+  -- The counters advance after the HOLD REQUEST decision, so HOLD REQUEST is
+  -- decided on the same Counter In Use value that the scan count output
+  -- latched at the rising edge of HORIZ BLANK H. That makes the scan where
+  -- HOLD REQUEST occurs the first scan of a character line, with scan count
+  -- 15 (TM Table 4-6-3).
+  hcnt_proc: process (char_clk_i) is
+    begin
+      if rising_edge(char_clk_i) then
+        if hblank_i = '0' then
+          hcnt <= 0;
+        elsif hcnt < 7 then
+          hcnt <= hcnt + 1;
+        end if;
+      end if;
+  end process hcnt_proc;
+
+  -- SCAN COUNTER and OFFSET COUNTER: divide-by-10 (TM 4.6.3.3). The scan
+  -- counter is cleared and the offset counter preset from the scroll latch
+  -- by VERT RESET H.
+  scan_counter_proc: process (char_clk_i,vrst_i,scroll_latch_L,scroll_latch_H) is
     begin
       if vrst_i = '1'  then
         offset_counter <= scroll_latch_H & scroll_latch_L;
         scan_counter <= "0000";
-      elsif rising_edge(H_CLK3) then
-        offset_counter <= offset_counter + 1;
-        scan_counter <= scan_counter + 1;
+      elsif rising_edge(char_clk_i) then
+        if hcnt = 3 then
+          if offset_counter = "1001" then
+            offset_counter <= "0000";
+          else
+            offset_counter <= offset_counter + 1;
+          end if;
+          if scan_counter = "1001" then
+            scan_counter <= "0000";
+          else
+            scan_counter <= scan_counter + 1;
+          end if;
+        end if;
       end if;
   end process scan_counter_proc;
 --  -- COMMAND DECOdER
@@ -219,47 +251,83 @@ begin
     reverse_field_ff <= TMP_reverse_field_ff;
     basic_attribute <= TMP_basic_attribute;
   end process command_decode;
-  --SCAN_COUNT_SEQ
-  scan_count_proc: process (hblank_i) is
+  --SCAN_COUNT_SEQ (TM 4.6.3.4)
+  -- The Counter In Use is held at the rising edge of HORIZ BLANK H, and the
+  -- scan count math is applied to it with the second line attribute latch
+  -- (latch2). latch2 changes at the rising edge of HOLD REQ H, still inside
+  -- the horizontal blank, so the first scan of a line already uses that
+  -- line's attributes. Registering the result at HORIZ BLANK H, as before,
+  -- gave the first scan of a line the previous line's attributes: the first
+  -- scan of a bottom half came out as 15 (blank) instead of 4.
+  scan_base_proc: process (hblank_i) is
     begin
     if rising_edge(hblank_i) then
-      case latch2 is -- dh dw
-      -- double height top half
-      when "00" => scan_cnt <= (('0' & scroll_mux_out(3 downto 1)) - 1);
-      -- double height bottom half
-      when "01" => scan_cnt <= (('0' & scroll_mux_out(3 downto 1)) + 4);
-      --when others => scan_cnt <= (scroll_mux_out - 1) mod 16;
-      -- no double height
-      when others => scan_cnt <= scroll_mux_out - 1;
-      end case;
-     end if;
-    end process scan_count_proc;
+      scan_base <= scroll_mux_out;
+    end if;
+  end process scan_base_proc;
+  -- latch2 = D HEIGHT L & D WIDTH L, from bits 6 and 5 of the high address
+  -- byte. TM Figure 4-7-2: 0 1 is the top half and 0 0 the bottom half of a
+  -- double-height line (as in MAME's vtvideo.cpp); the two used to be the
+  -- other way round.
+  with latch2 select scan_cnt <=
+    -- double height top half: divide by 2, subtract 1
+    ('0' & scan_base(3 downto 1)) - 1 when "01",
+    -- double height bottom half: divide by 2, add 4
+    ('0' & scan_base(3 downto 1)) + 4 when "00",
+    -- no double height: subtract 1 modulo 16
+    scan_base - 1 when others;
     scan_cnt_o <= scan_cnt;
   
 
   -- SCROLL MUX
   scroll_mux_out <= offset_counter when clk_scroll = '1' else scan_counter;
-  -- SCROLL FF
-  SCROLL_FF: SR_FF_p_s -- negative triggered
-      port map(
-       D => latch1(2),
-       S => '1',
-       clk_i => not boundary_detect,
-       Q => clk_scroll,
-       n_Q => open
-      );
-   -- BOUNDARY DET
-   boundary_detect <= and (scan_counter & H_CLK2);
+  -- SCROLL FF with BOUNDARY DETECT (TM 4.6.3.3): the scroll flip-flop takes
+  -- the scroll attribute only on a 10-scan boundary, i.e. when the Scan
+  -- counter is 0. It is clocked one character before HOLD REQUEST is decided
+  -- so that a change of scroll zone is seen by the HOLD REQUEST gate.
+  scroll_ff_proc: process (char_clk_i) is
+    begin
+      if rising_edge(char_clk_i) then
+        if hcnt = 1 and scan_counter = "0000" then
+          clk_scroll <= latch1(2);
+        end if;
+      end if;
+  end process scroll_ff_proc;
+  -- NEW SCROLL ZONE flip-flop (TM 4.6.3.6): when the scroll flip-flop
+  -- changes, the counter in use switches between the scan and offset
+  -- counters, and the offset counter need not be 0 there, so the boundary
+  -- scan would get no DMA. The flip-flop is set on the same CHAR CLK edge as
+  -- the scroll flip-flop, forces HOLD REQUEST through the scroll gate, and is
+  -- cleared by the ADDR LD L at the end of that DMA.
+  new_scroll_zone_proc: process (char_clk_i, n_addr_ld_i) is
+    begin
+      if n_addr_ld_i = '0' then
+        new_scrol_zone_out <= '0';
+      elsif rising_edge(char_clk_i) then
+        if hcnt = 1 and scan_counter = "0000" and latch1(2) /= clk_scroll then
+          new_scrol_zone_out <= '1';
+        end if;
+      end if;
+  end process new_scroll_zone_proc;
    -- TOP SCAN GATE
    top_scan <= and (not scroll_mux_out(3 downto 0));
   -- HBLANK FF
+   -- hblank_dc12: HORIZ BLANK H delayed to the CHAR CLK, in step with the
+   -- dots. post_term: also set by the terminate flip-flop, so it covers the
+   -- rest of the scan after the terminate code.
+   hblank_dc12_proc: process (char_clk_i) is
+     begin
+       if rising_edge(char_clk_i) then
+         hblank_dc12 <= hblank_i;
+       end if;
+   end process hblank_dc12_proc;
    SR_FF_BLANK: SR_FF_p_s
      port map(
       D => hblank_i,
       S => n_term_ff,
       clk_i => char_clk_i,
-      Q => open,
-      n_Q => n_hblank_dc12
+      Q => post_term,
+      n_Q => open
      );
 
 --  -- TERM  FF
@@ -285,70 +353,118 @@ begin
 
   vf_intr_o  <= vfreq_intr_ff;
   
-   -- H_CLK3 <= hblank_i and hblank_delayed3;
-   -- H_CLK2 <= hblank_i and hblank_delayed2;
-   scroll_gate1out <= top_scan or new_scrol_zone_out; 
-   hreq_gate1out <= hold_req_int and (latch2(1) or latch2(0)); --  TODO and addr_ld;
-   hold_req_int <= H_CLK3 and scroll_gate1out and n_term_ff;
-   hold_req_o <= hold_req_int  or hreq_gate1out_delayed; -- TODO
-   process(char_clk_i,hblank_i)
-	   variable ccounter: integer range 0 to 31;
-   begin
-	   if rising_edge(char_clk_i) then
-	       if(hblank_i = '1') then
-		       ccounter := ccounter + 1;
-	       else
-		       ccounter := 0;
-	       end if;
-	   end if;
-	   if ccounter >= 0 and ccounter < 2 then
-	           H_CLK3 <= '0';
-	   else
-	           H_CLK3 <= '1';
-	   end if;
-	   if ccounter > 1 and ccounter < 4 then
-		   H_CLK2 <= '1';
-	   else
-		   H_CLK2 <= '0';
-	   end if;
-   end process;
+   -- HOLD REQUEST (TM 4.6.3.5 - 4.6.3.7)
+   -- Set three character times after HORIZ BLANK H rises (the falling edge of
+   -- H CLK, hcnt 2 -> 3) when the Counter In Use is 0 (first scan of a
+   -- character line) or the new scroll zone flip-flop is set. It then lasts
+   -- for the whole DMA scan, until the terminate flip-flop ends it.
+   -- Fallback when the DMA finds no terminator (screen RAM zeroed by the
+   -- power-up RAM test, for example): "HOLD REQUEST would be disabled by the
+   -- next falling edge of the H CLK signal" (TM 4.6.3.6). So on that edge a
+   -- HOLD REQUEST that is still on is turned off, and it can only be set
+   -- again at the following H CLK. HOLD REQ H then really falls, DC011 makes
+   -- its ADDR LD L pulse, which clears the new scroll zone flip-flop, and the
+   -- CPU gets the bus for at least one scan. (Clearing at hcnt 1 and setting
+   -- again at hcnt 2 left a one-character gap that the double-width/height
+   -- stretch below filled, so HOLD REQ never fell and the CPU never ran.)
+   -- The output is the AND of two flip-flops on the same clock, and
+   -- hold_req_ff only rises during blanking when n_term_ff is held at '1', so
+   -- HOLD REQ H cannot glitch.
+   scroll_gate1out <= top_scan or new_scrol_zone_out;
+   hold_req_proc: process (char_clk_i) is
+    begin
+      if rising_edge(char_clk_i) then
+        if (n_term_i = '0' and hblank_i = '0') or n_term_ff = '0' then
+          -- terminator latched on this edge (same condition as the terminate
+          -- flip-flop) or earlier. Clearing on the same edge as the terminate
+          -- flip-flop keeps hold_req_ff low by the time HORIZ BLANK H
+          -- releases n_term_ff.
+          hold_req_ff <= '0';
+        elsif hcnt = 2 then
+          -- falling edge of H CLK: still on means no terminator was found,
+          -- so turn it off; otherwise start a DMA if the gate says so.
+          hold_req_ff <= (not hold_req_ff) and scroll_gate1out;
+        end if;
+      end if;
+   end process hold_req_proc;
+   hold_req_int <= hold_req_ff and n_term_ff;
+   -- On double-width and double-height lines (D WIDTH L or D HEIGHT L low)
+   -- HOLD REQUEST is extended by two character times (TM 4.6.3.7).
+   hreq_gate1out <= hold_req_int and not (latch2(1) and latch2(0));
+   hold_req_o <= hold_req_int or hreq_gate1out_delayed;
 
-  -- O-Off/D-Dim/N-Normal/B-Bright/X-NA 
-  -- char attr vector -> Rev,Underline,Bold,Blink
-  -- beam_code -> BG vid (VID_IN_H = 0) Normal/Blink | FG vid (VID_IN_H = 1) Normal/Blink
-   char_attr_vector <= ((revvid_i xor reverse_field_ff)&n_underline_i&n_bold_i&(n_blink_i and blink_ff));
-   with char_attr_vector select beam_code <=
-      (O,N) when "0111",
-      (O,D) when "0110",
-      (O,B) when "0101",
-      (O,N) when "0100",
-      (O,N) when "0011",
-      (O,D) when "0010",
-      (O,B) when "0001",
-      (O,N) when "0000",
-      (D,O) when "1111",
-      (D,N) when "1110",
-      (N,O) when "1101",
-      (N,B) when "1100",
-      (D,O) when "1011",
-      (D,N) when "1010",
-      (N,O) when "1001",
-      (N,B) when "1000",
-      (X,X) when others;
+  -- CHARACTER ATTRIBUTES (TM 4.6.3.8, Table 4-6-4)
+  -- The attribute inputs (RV from the character latch, UNDERLINE, BOLD and
+  -- BLINK from the AVO) are latched on the CHAR CLK rising edge, like the
+  -- terminate flip-flop, so they change with the dots of the character that
+  -- is being shifted out.
+  attr_latch_proc: process (char_clk_i) is
+    begin
+      if rising_edge(char_clk_i) then
+        attr_rv <= revvid_i;
+        attr_n_ul <= n_underline_i;
+        attr_n_bold <= n_bold_i;
+        attr_n_blink <= n_blink_i;
+      end if;
+  end process attr_latch_proc;
+  -- The base attribute decides what RV (character bit 7) means: reverse
+  -- video, or underline (the default, as in MAME's DC012 model).
+  rv_reverse <= attr_rv when basic_attribute = ATTR_REVERSE_VIDEO else '0';
+  rv_underline <= attr_rv when basic_attribute /= ATTR_REVERSE_VIDEO else '0';
+  -- reverse field and a reverse character cancel
+  reverse <= rv_reverse xor reverse_field_ff;
+  bold_on <= not attr_n_bold;
+  -- blink only acts while the blink flip-flop is on
+  blink_on <= (not attr_n_blink) and blink_ff;
+  -- the underline is the ninth scan of a row: scan count 7 (Counter In Use
+  -- 8). On double-height lines that is the bottom half only.
+  ul_active <= '1' when (rv_underline = '1' or attr_n_ul = '0') and scan_cnt = "0111" else '0';
 
+  -- beam codes: O off, D dim, N normal, B bright (Table 4-6-4)
+  --   not reverse: background O; character N (B if bold), one step dimmer
+  --                while blinking on
+  --   reverse:     character O; background D (N if bold); while blinking
+  --                on, background O and character N (B if bold)
+  --   underline scan: the whole cell takes the character intensity
+  beam_proc: process (reverse, bold_on, blink_on, ul_active) is
+    variable bg, fg : beam_code_type;
+    begin
+      if reverse = '0' then
+        bg := O;
+        if bold_on = '1' then
+          if blink_on = '1' then fg := N; else fg := B; end if;
+        else
+          if blink_on = '1' then fg := D; else fg := N; end if;
+        end if;
+      elsif blink_on = '0' then
+        fg := O;
+        if bold_on = '1' then bg := N; else bg := D; end if;
+      else
+        bg := O;
+        if bold_on = '1' then fg := B; else fg := N; end if;
+      end if;
+      if ul_active = '1' then
+        bg := fg;
+      end if;
+      beam_code <= (bg, fg);
+  end process beam_proc;
 
-   --vid_in <= vid_in_i or vid_in_delayed; TODO
-   vid_in <= vid_in_i;
+  -- DOT STRETCHER (TM 4.6.3.8): each dot is ORed with the one before it, so
+  -- every dot is at least two dot times wide.
+  vid_in <= vid_in_i or vid_in_delayed;
 
-   vid_out_state <= vid_in & (n_term_ff or (not revvid_i));
-   with (vid_out_state) select vidout <=  -- TODO maybe revvid_i xor reverse_field_ff ?
-   f_vid_out(beam_code(1)) and (n_term_ff)  when "01", -- BG normal , blank if term 
-     f_vid_out(beam_code(0)) and (n_term_ff)  when "11", -- FB normal , blank if term
-     f_vid_out(D) when "00", -- BG after term_i and revvid
-     f_vid_out(O) when others; -- FG afer term_i and revvid
+  -- After the terminate code the rest of the scan is background: off in a
+  -- normal screen field, dim in a reverse screen field (TM 4.6.3.8).
+  -- post_term (Q of SR_FF_BLANK) is set by the terminate flip-flop and held
+  -- until HORIZ BLANK H.
+  vidout <= "00" when hblank_dc12 = '1' else
+            f_vid_out(D) when post_term = '1' and reverse_field_ff = '1' else
+            "00" when post_term = '1' else
+            f_vid_out(beam_code(0)) when vid_in = '1' else
+            f_vid_out(beam_code(1));
 
-   vid1out_o <= n_hblank_dc12 and vidout(0);
-   vid2out_o <= n_hblank_dc12 and vidout(1);
+   vid1out_o <= vidout(0);
+   vid2out_o <= vidout(1);
 
 end architecture;
 -----------------------------------------
