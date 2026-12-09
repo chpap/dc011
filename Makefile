@@ -101,7 +101,7 @@ BITSTREAM = $(BUILD_DIR)/$(PROJECT).bit
 FILENAME_V =$(BUILD_DIR)/$(PROJECT).v
 
 
-.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf dc012_dma bv5_video
+.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf dc012_dma dc012_scroll bv5_video
 all: $(BITSTREAM)
 
 # 1. Σύνθεση (VHDL -> JSON) μέσω GHDL plugin
@@ -202,19 +202,21 @@ dc011:
 # Self-checking DC011 timing test (tb/dc011_timing_tb.vhd), one run per mode.
 # Each entry: first write, second write, expected field length in half-lines,
 # 132-column flag, half-lines per composite vsync block (6 at 60 Hz, 5 at
-# 50 Hz; see vtiming_t in dc0112_pkg.vhd). Writes: 0 = 80 col + interlaced, 1 = 132 col + interlaced,
+# 50 Hz; see vtiming_t in dc0112_pkg.vhd), 1 to alternate single and
+# double-width lines. Writes: 0 = 80 col + interlaced, 1 = 132 col + interlaced,
 # 2 = 60 Hz non-interlaced, 3 = 50 Hz non-interlaced.
-DC011_TIMING_MODES = 0,2,524,0,6 1,2,524,1,6 2,0,525,0,6 0,3,630,0,5 3,0,629,0,5
+DC011_TIMING_MODES = 0,2,524,0,6,0 1,2,524,1,6,0 2,0,525,0,6,0 0,3,630,0,5,0 3,0,629,0,5,0 \
+                     0,2,524,0,6,1 1,2,524,1,6,1
 dc011_timing:
 	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(DC0112_SOURCES) tb/dc011_timing_tb.vhd
 	$(GHDL_CMD) -e $(GHDL_FLAGS) dc011_timing_tb
 	@for m in $(DC011_TIMING_MODES); do \
 	  a=$$(echo $$m | cut -d, -f1); b=$$(echo $$m | cut -d, -f2); \
 	  h=$$(echo $$m | cut -d, -f3); c=$$(echo $$m | cut -d, -f4); \
-	  e=$$(echo $$m | cut -d, -f5); \
-	  echo "== DC011 timing: writes $$a,$$b  half-lines $$h  132col $$c"; \
+	  e=$$(echo $$m | cut -d, -f5); w=$$(echo $$m | cut -d, -f6); \
+	  echo "== DC011 timing: writes $$a,$$b  half-lines $$h  132col $$c  double-width $$w"; \
 	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc011_timing_tb -gMODE_A=$$a -gMODE_B=$$b \
-	    -gHALF_LINES=$$h -gCOLS132=$$c -gEQ_LEN=$$e --ieee-asserts=disable || exit 1; \
+	    -gHALF_LINES=$$h -gCOLS132=$$c -gEQ_LEN=$$e -gDW=$$w --ieee-asserts=disable || exit 1; \
 	done
 
 # DC011 dot clock switching test (tb/dc011_clkswitch_tb.vhd): no runt pulses
@@ -252,17 +254,35 @@ dc012_dma:
 	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc012_dma_tb -gCOLS132=$$c -gDWLINE=$$w --ieee-asserts=disable || exit 1; \
 	done
 
+# Self-checking DC012 scroll zone test (tb/dc012_scroll_tb.vhd): entering a
+# smooth scroll region off a counter boundary must get a DMA from the new
+# scroll zone flip-flop. Each entry: 132-column flag.
+dc012_scroll:
+	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(DC0112_SOURCES) tb/dc012_scroll_tb.vhd
+	$(GHDL_CMD) -e $(GHDL_FLAGS) dc012_scroll_tb
+	@for c in 0 1; do \
+	  echo "== DC012 scroll: 132col $$c"; \
+	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc012_scroll_tb -gCOLS132=$$c --ieee-asserts=disable || exit 1; \
+	done
+
 # Self-checking video path test (tb/bv5_video_tb.vhd): BV4 + BV5 with a screen
 # RAM model; the serial video of every character, from column 0, must match
-# the character ROM dots on the DMA scan and on line buffer scans.
+# the character ROM dots on the DMA scan and on line buffer scans, and the
+# DC012 video outputs must match the attribute table (TM Table 4-6-4) with the
+# dot stretcher. Each entry: 132-column flag, base attribute reverse (0:
+# underline), reverse screen field, blink flip-flop on.
 BV5_VIDEO_SOURCES = utils_pkg.vhd vt100_pkg.vhd xilinx_block_ram_pkg.vhd xilinx_block_ram.vhd \
                     sram.vhd fontrom.vhd BV4.vhd BV5.vhd
+BV5_VIDEO_MODES = 0,0,0,0 1,0,0,0 0,1,0,0 0,0,1,0 0,0,0,1 0,1,1,1 1,1,0,1 1,0,1,1
 bv5_video:
 	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(DC0112_SOURCES) $(BV5_VIDEO_SOURCES) tb/bv5_video_tb.vhd
 	$(GHDL_CMD) -e $(GHDL_FLAGS) bv5_video_tb
-	@for c in 0 1; do \
-	  echo "== BV5 video: 132col $$c"; \
-	  $(GHDL_CMD) -r $(GHDL_FLAGS) bv5_video_tb -gCOLS132=$$c --ieee-asserts=disable || exit 1; \
+	@for m in $(BV5_VIDEO_MODES); do \
+	  c=$$(echo $$m | cut -d, -f1); b=$$(echo $$m | cut -d, -f2); \
+	  r=$$(echo $$m | cut -d, -f3); k=$$(echo $$m | cut -d, -f4); \
+	  echo "== BV5 video: 132col $$c  base-reverse $$b  reverse-field $$r  blink $$k"; \
+	  $(GHDL_CMD) -r $(GHDL_FLAGS) bv5_video_tb -gCOLS132=$$c -gBASE_REV=$$b -gRFIELD=$$r -gBLINK=$$k \
+	    --ieee-asserts=disable || exit 1; \
 	done
 
 dc012:

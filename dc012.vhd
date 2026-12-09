@@ -66,7 +66,6 @@ architecture behaviour of dc012 is
 
 
    signal basic_attribute: basic_attr_type := ATTR_NONE;
-   signal char_attr_vector : std_ulogic_vector(3 downto 0) := "0000";
    signal vidout : std_ulogic_vector(1 downto 0) := "00";
    signal latch1: std_ulogic_vector(2 downto 0) := "011";
    signal latch2: std_ulogic_vector(1 downto 0) := "11";
@@ -86,7 +85,11 @@ architecture behaviour of dc012 is
    signal vfreq_intr_ff: std_ulogic := '0';
    signal intr_clear: std_ulogic := '0';
    signal hblank_ff: std_ulogic := '0';
-   signal n_hblank_dc12: std_ulogic;
+   signal hblank_dc12: std_ulogic := '0';
+   signal post_term: std_ulogic;
+   signal attr_rv: std_ulogic := '0';
+   signal attr_n_ul, attr_n_bold, attr_n_blink: std_ulogic := '1';
+   signal rv_reverse, rv_underline, reverse, bold_on, blink_on, ul_active: std_ulogic;
    signal n_term_ff: std_ulogic := '0';
    signal vid_in_delayed: std_ulogic := '0';
    signal scroll_gate1out: std_ulogic;
@@ -95,7 +98,6 @@ architecture behaviour of dc012 is
    signal hold_req_int: std_ulogic := '0';
    signal hold_req_ff: std_ulogic := '0';
    signal clk_scroll: std_ulogic := '0';
-   signal vid_out_state: std_ulogic_vector(1 downto 0);
    component latch1_comp is
     Port ( clk_i: in  STD_LOGIC; -- Το γρήγορο κύριο ρολόι
            n_addr_ld_i, vrst_i : in  std_ulogic;
@@ -122,7 +124,7 @@ begin
          output(0) => hreq_gate1out_delayed 
     );
     delay_stretch: delay
-    generic map(CYCLES => 2, WIDTH => 1)
+    generic map(CYCLES => 1, WIDTH => 1)
     port map(clk => dot_clock_i,
          rst => not n_rst_i,
          en  => '1',
@@ -280,16 +282,41 @@ begin
         end if;
       end if;
   end process scroll_ff_proc;
+  -- NEW SCROLL ZONE flip-flop (TM 4.6.3.6): when the scroll flip-flop
+  -- changes, the counter in use switches between the scan and offset
+  -- counters, and the offset counter need not be 0 there, so the boundary
+  -- scan would get no DMA. The flip-flop is set on the same CHAR CLK edge as
+  -- the scroll flip-flop, forces HOLD REQUEST through the scroll gate, and is
+  -- cleared by the ADDR LD L at the end of that DMA.
+  new_scroll_zone_proc: process (char_clk_i, n_addr_ld_i) is
+    begin
+      if n_addr_ld_i = '0' then
+        new_scrol_zone_out <= '0';
+      elsif rising_edge(char_clk_i) then
+        if hcnt = 1 and scan_counter = "0000" and latch1(2) /= clk_scroll then
+          new_scrol_zone_out <= '1';
+        end if;
+      end if;
+  end process new_scroll_zone_proc;
    -- TOP SCAN GATE
    top_scan <= and (not scroll_mux_out(3 downto 0));
   -- HBLANK FF
+   -- hblank_dc12: HORIZ BLANK H delayed to the CHAR CLK, in step with the
+   -- dots. post_term: also set by the terminate flip-flop, so it covers the
+   -- rest of the scan after the terminate code.
+   hblank_dc12_proc: process (char_clk_i) is
+     begin
+       if rising_edge(char_clk_i) then
+         hblank_dc12 <= hblank_i;
+       end if;
+   end process hblank_dc12_proc;
    SR_FF_BLANK: SR_FF_p_s
      port map(
       D => hblank_i,
       S => n_term_ff,
       clk_i => char_clk_i,
-      Q => open,
-      n_Q => n_hblank_dc12
+      Q => post_term,
+      n_Q => open
      );
 
 --  -- TERM  FF
@@ -344,42 +371,78 @@ begin
    hreq_gate1out <= hold_req_int and not (latch2(1) and latch2(0));
    hold_req_o <= hold_req_int or hreq_gate1out_delayed;
 
-  -- O-Off/D-Dim/N-Normal/B-Bright/X-NA 
-  -- char attr vector -> Rev,Underline,Bold,Blink
-  -- beam_code -> BG vid (VID_IN_H = 0) Normal/Blink | FG vid (VID_IN_H = 1) Normal/Blink
-   char_attr_vector <= ((revvid_i xor reverse_field_ff)&n_underline_i&n_bold_i&(n_blink_i and blink_ff));
-   with char_attr_vector select beam_code <=
-      (O,N) when "0111",
-      (O,D) when "0110",
-      (O,B) when "0101",
-      (O,N) when "0100",
-      (O,N) when "0011",
-      (O,D) when "0010",
-      (O,B) when "0001",
-      (O,N) when "0000",
-      (D,O) when "1111",
-      (D,N) when "1110",
-      (N,O) when "1101",
-      (N,B) when "1100",
-      (D,O) when "1011",
-      (D,N) when "1010",
-      (N,O) when "1001",
-      (N,B) when "1000",
-      (X,X) when others;
+  -- CHARACTER ATTRIBUTES (TM 4.6.3.8, Table 4-6-4)
+  -- The attribute inputs (RV from the character latch, UNDERLINE, BOLD and
+  -- BLINK from the AVO) are latched on the CHAR CLK rising edge, like the
+  -- terminate flip-flop, so they change with the dots of the character that
+  -- is being shifted out.
+  attr_latch_proc: process (char_clk_i) is
+    begin
+      if rising_edge(char_clk_i) then
+        attr_rv <= revvid_i;
+        attr_n_ul <= n_underline_i;
+        attr_n_bold <= n_bold_i;
+        attr_n_blink <= n_blink_i;
+      end if;
+  end process attr_latch_proc;
+  -- The base attribute decides what RV (character bit 7) means: reverse
+  -- video, or underline (the default, as in MAME's DC012 model).
+  rv_reverse <= attr_rv when basic_attribute = ATTR_REVERSE_VIDEO else '0';
+  rv_underline <= attr_rv when basic_attribute /= ATTR_REVERSE_VIDEO else '0';
+  -- reverse field and a reverse character cancel
+  reverse <= rv_reverse xor reverse_field_ff;
+  bold_on <= not attr_n_bold;
+  -- blink only acts while the blink flip-flop is on
+  blink_on <= (not attr_n_blink) and blink_ff;
+  -- the underline is the ninth scan of a row: scan count 7 (Counter In Use
+  -- 8). On double-height lines that is the bottom half only.
+  ul_active <= '1' when (rv_underline = '1' or attr_n_ul = '0') and scan_cnt = "0111" else '0';
 
+  -- beam codes: O off, D dim, N normal, B bright (Table 4-6-4)
+  --   not reverse: background O; character N (B if bold), one step dimmer
+  --                while blinking on
+  --   reverse:     character O; background D (N if bold); while blinking
+  --                on, background O and character N (B if bold)
+  --   underline scan: the whole cell takes the character intensity
+  beam_proc: process (reverse, bold_on, blink_on, ul_active) is
+    variable bg, fg : beam_code_type;
+    begin
+      if reverse = '0' then
+        bg := O;
+        if bold_on = '1' then
+          if blink_on = '1' then fg := N; else fg := B; end if;
+        else
+          if blink_on = '1' then fg := D; else fg := N; end if;
+        end if;
+      elsif blink_on = '0' then
+        fg := O;
+        if bold_on = '1' then bg := N; else bg := D; end if;
+      else
+        bg := O;
+        if bold_on = '1' then fg := B; else fg := N; end if;
+      end if;
+      if ul_active = '1' then
+        bg := fg;
+      end if;
+      beam_code <= (bg, fg);
+  end process beam_proc;
 
-   --vid_in <= vid_in_i or vid_in_delayed; TODO
-   vid_in <= vid_in_i;
+  -- DOT STRETCHER (TM 4.6.3.8): each dot is ORed with the one before it, so
+  -- every dot is at least two dot times wide.
+  vid_in <= vid_in_i or vid_in_delayed;
 
-   vid_out_state <= vid_in & (n_term_ff or (not revvid_i));
-   with (vid_out_state) select vidout <=  -- TODO maybe revvid_i xor reverse_field_ff ?
-   f_vid_out(beam_code(1)) and (n_term_ff)  when "01", -- BG normal , blank if term 
-     f_vid_out(beam_code(0)) and (n_term_ff)  when "11", -- FB normal , blank if term
-     f_vid_out(D) when "00", -- BG after term_i and revvid
-     f_vid_out(O) when others; -- FG afer term_i and revvid
+  -- After the terminate code the rest of the scan is background: off in a
+  -- normal screen field, dim in a reverse screen field (TM 4.6.3.8).
+  -- post_term (Q of SR_FF_BLANK) is set by the terminate flip-flop and held
+  -- until HORIZ BLANK H.
+  vidout <= "00" when hblank_dc12 = '1' else
+            f_vid_out(D) when post_term = '1' and reverse_field_ff = '1' else
+            "00" when post_term = '1' else
+            f_vid_out(beam_code(0)) when vid_in = '1' else
+            f_vid_out(beam_code(1));
 
-   vid1out_o <= n_hblank_dc12 and vidout(0);
-   vid2out_o <= n_hblank_dc12 and vidout(1);
+   vid1out_o <= vidout(0);
+   vid2out_o <= vidout(1);
 
 end architecture;
 -----------------------------------------

@@ -38,7 +38,8 @@ architecture behaviour of dc011 is
   signal vsr_ld_single_delayed: std_ulogic;
   signal vsr_ld_tmp_l: std_ulogic := '0';
   signal vsr_ld_tmp_h: std_ulogic := '0';
-  signal n_vrst: std_ulogic;
+  signal n_vrst: std_ulogic := '1';
+  signal n_vrst_dec: std_ulogic;
   signal dot_clock: std_ulogic := '0';
   signal char_clk: std_ulogic := '0';
   signal write_lb: std_ulogic;
@@ -71,10 +72,15 @@ begin
     -- edges in logic and can glitch on an FPGA. It now comes from the MMCM
     -- (clk_mmcme2.vhd) as a real clock, phase-aligned with clk24_i.
     clk80 <= clk16_i;
+    -- The dot counter and the horizontal counter's output delays run on the
+    -- single-width dot clock in every mode. On double-width lines dot_clock
+    -- runs at half rate; clocking the delays with it made char_clk alternate
+    -- 8/10 dots in 132 columns (the count was sampled every other dot) and
+    -- moved hdrive/hblank/LBA 4 dots later on double-width lines.
      dot_counter_inst :dot_counter
      port map(
         dot_clk_s_i => dot_clock_s,
-        dot_clk_i => dot_clock,
+        dot_clk_i => dot_clock_s,
         mode80_i => mode80,
         rst_i => reset_count,
         char_clk_o => char_clk,
@@ -115,7 +121,7 @@ begin
     hor_counter_inst :hor_counter 
     port map (
         char_clk_i => char_clk,
-        clk_delay_i => dot_clock,
+        clk_delay_i => dot_clock_s,
         mode80_i => mode80,
         rst_i  => reset_count,
         div_o => hcdiv_out,
@@ -132,8 +138,20 @@ begin
         hertz60_i => hertz60,
         div_o => vcdiv_out,
         rst_i => reset_count,
-        n_vrst_o => n_vrst
+        n_vrst_o => n_vrst_dec
     );
+    -- VERT RESET is a decode of the horizontal and vertical ripple counters
+    -- (ver_counter), so it can glitch while they settle. Like HORIZ BLANK
+    -- and HORIZ DRIVE (htiming) it goes through a flip-flop on the
+    -- single-width dot clock before anything uses it.
+    vrst_reg_proc: process (dot_clock_s, reset_count)
+    begin
+      if reset_count = '1' then
+        n_vrst <= '1';
+      elsif rising_edge(dot_clock_s) then
+        n_vrst <= n_vrst_dec;
+      end if;
+    end process vrst_reg_proc;
     htiming_inst: htiming
     port map (
         clk_i => clk_hf,
