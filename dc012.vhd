@@ -68,8 +68,8 @@ architecture behaviour of dc012 is
    signal basic_attribute: basic_attr_type := ATTR_NONE;
    signal char_attr_vector : std_ulogic_vector(3 downto 0) := "0000";
    signal vidout : std_ulogic_vector(1 downto 0) := "00";
-   signal latch1: std_ulogic_vector(2 downto 0) := "000";
-   signal latch2: std_ulogic_vector(1 downto 0) := "00";
+   signal latch1: std_ulogic_vector(2 downto 0) := "011";
+   signal latch2: std_ulogic_vector(1 downto 0) := "11";
    signal offset_counter: std_ulogic_vector(3 downto 0) := "0000";
    signal scan_counter: std_ulogic_vector(3 downto 0) := "0000";
    signal character_effect: std_ulogic;
@@ -77,10 +77,9 @@ architecture behaviour of dc012 is
    signal scroll_mux_out: std_ulogic_vector(3 downto 0);
    signal scroll_latch_L: std_ulogic_vector(1 downto 0) := "00";
    signal scroll_latch_H: std_ulogic_vector(1 downto 0) := "00";
-   signal H_CLK3: std_ulogic := '0';
-   signal H_CLK2: std_ulogic := '0';
+   -- character clocks since HORIZ BLANK H rose (0 outside blanking, saturates)
+   signal hcnt: integer range 0 to 7 := 0;
    signal new_scrol_zone_out: std_ulogic := '0';
-   signal H_CLK: std_ulogic;
    -- signal hblank_delayed2: std_ulogic;
    signal blink_ff: std_ulogic := '0';
    signal reverse_field_ff: std_ulogic := '0';
@@ -94,8 +93,8 @@ architecture behaviour of dc012 is
    signal hreq_gate1out: std_ulogic;
    signal hreq_gate1out_delayed: std_ulogic;
    signal hold_req_int: std_ulogic := '0';
-   signal clk_scroll: std_ulogic;
-   signal boundary_detect: std_ulogic;
+   signal hold_req_ff: std_ulogic := '0';
+   signal clk_scroll: std_ulogic := '0';
    signal vid_out_state: std_ulogic_vector(1 downto 0);
    component latch1_comp is
     Port ( clk_i: in  STD_LOGIC; -- Το γρήγορο κύριο ρολόι
@@ -106,14 +105,6 @@ architecture behaviour of dc012 is
    end component;
 begin
     -- DELAYS
-    delay_inst3: delay
-    generic map(CYCLES => 3, WIDTH => 1)
-    port map(clk => char_clk_i,
-         rst => not n_rst_i,
-         en  => '1',
-         input => ""&hblank_i, 
-         output(0) => H_CLK
-    );
     --delay_inst32: delay
     --generic map(CYCLES => 2, WIDTH => 1)
     --port map(clk => char_clk_i,
@@ -150,7 +141,9 @@ begin
   latch1_proc: process (n_addr_ld_i,vrst_i) is
     begin
      if( vrst_i = '1' ) then
-          latch1 <= (others => '0');
+          -- VERT RESET H clears the line attributes (TM 4.6.2.10): no scroll,
+          -- and D HEIGHT L / D WIDTH L inactive (high), i.e. a normal line
+          latch1 <= "011";
       elsif falling_edge(n_addr_ld_i) then
           latch1 <= ( revvid_i & n_d_h_i & n_d_w_i );
       end if;
@@ -165,16 +158,52 @@ begin
   end process latch2_proc;
 
 
---
---  -- SCAn COUNTER
-  scan_counter_proc: process (H_CLK3,vrst_i,scroll_latch_L,scroll_latch_H) is
+
+  -- HORIZONTAL TIME REFERENCE (TM 4.6.3.6)
+  -- A small counter started by HORIZ BLANK H and clocked by CHAR CLK. All the
+  -- per-scan events below happen on CHAR CLK rising edges, at fixed counts
+  -- after HORIZ BLANK H rises, so nothing is clocked by a decoded signal:
+  --   hcnt 1 -> 2 : boundary detect clocks the scroll flip-flop
+  --   hcnt 2 -> 3 : HOLD REQUEST is set (three character times after
+  --                 HORIZ BLANK H, TM Figure 4-6-8)
+  --   hcnt 3 -> 4 : the scan and offset counters advance to the next scan
+  -- The counters advance after the HOLD REQUEST decision, so HOLD REQUEST is
+  -- decided on the same Counter In Use value that the scan count output
+  -- latched at the rising edge of HORIZ BLANK H. That makes the scan where
+  -- HOLD REQUEST occurs the first scan of a character line, with scan count
+  -- 15 (TM Table 4-6-3).
+  hcnt_proc: process (char_clk_i) is
+    begin
+      if rising_edge(char_clk_i) then
+        if hblank_i = '0' then
+          hcnt <= 0;
+        elsif hcnt < 7 then
+          hcnt <= hcnt + 1;
+        end if;
+      end if;
+  end process hcnt_proc;
+
+  -- SCAN COUNTER and OFFSET COUNTER: divide-by-10 (TM 4.6.3.3). The scan
+  -- counter is cleared and the offset counter preset from the scroll latch
+  -- by VERT RESET H.
+  scan_counter_proc: process (char_clk_i,vrst_i,scroll_latch_L,scroll_latch_H) is
     begin
       if vrst_i = '1'  then
         offset_counter <= scroll_latch_H & scroll_latch_L;
         scan_counter <= "0000";
-      elsif rising_edge(H_CLK3) then
-        offset_counter <= offset_counter + 1;
-        scan_counter <= scan_counter + 1;
+      elsif rising_edge(char_clk_i) then
+        if hcnt = 3 then
+          if offset_counter = "1001" then
+            offset_counter <= "0000";
+          else
+            offset_counter <= offset_counter + 1;
+          end if;
+          if scan_counter = "1001" then
+            scan_counter <= "0000";
+          else
+            scan_counter <= scan_counter + 1;
+          end if;
+        end if;
       end if;
   end process scan_counter_proc;
 --  -- COMMAND DECOdER
@@ -239,17 +268,18 @@ begin
 
   -- SCROLL MUX
   scroll_mux_out <= offset_counter when clk_scroll = '1' else scan_counter;
-  -- SCROLL FF
-  SCROLL_FF: SR_FF_p_s -- negative triggered
-      port map(
-       D => latch1(2),
-       S => '1',
-       clk_i => not boundary_detect,
-       Q => clk_scroll,
-       n_Q => open
-      );
-   -- BOUNDARY DET
-   boundary_detect <= and (scan_counter & H_CLK2);
+  -- SCROLL FF with BOUNDARY DETECT (TM 4.6.3.3): the scroll flip-flop takes
+  -- the scroll attribute only on a 10-scan boundary, i.e. when the Scan
+  -- counter is 0. It is clocked one character before HOLD REQUEST is decided
+  -- so that a change of scroll zone is seen by the HOLD REQUEST gate.
+  scroll_ff_proc: process (char_clk_i) is
+    begin
+      if rising_edge(char_clk_i) then
+        if hcnt = 1 and scan_counter = "0000" then
+          clk_scroll <= latch1(2);
+        end if;
+      end if;
+  end process scroll_ff_proc;
    -- TOP SCAN GATE
    top_scan <= and (not scroll_mux_out(3 downto 0));
   -- HBLANK FF
@@ -285,33 +315,34 @@ begin
 
   vf_intr_o  <= vfreq_intr_ff;
   
-   -- H_CLK3 <= hblank_i and hblank_delayed3;
-   -- H_CLK2 <= hblank_i and hblank_delayed2;
-   scroll_gate1out <= top_scan or new_scrol_zone_out; 
-   hreq_gate1out <= hold_req_int and (latch2(1) or latch2(0)); --  TODO and addr_ld;
-   hold_req_int <= H_CLK3 and scroll_gate1out and n_term_ff;
-   hold_req_o <= hold_req_int  or hreq_gate1out_delayed; -- TODO
-   process(char_clk_i,hblank_i)
-	   variable ccounter: integer range 0 to 31;
-   begin
-	   if rising_edge(char_clk_i) then
-	       if(hblank_i = '1') then
-		       ccounter := ccounter + 1;
-	       else
-		       ccounter := 0;
-	       end if;
-	   end if;
-	   if ccounter >= 0 and ccounter < 2 then
-	           H_CLK3 <= '0';
-	   else
-	           H_CLK3 <= '1';
-	   end if;
-	   if ccounter > 1 and ccounter < 4 then
-		   H_CLK2 <= '1';
-	   else
-		   H_CLK2 <= '0';
-	   end if;
-   end process;
+   -- HOLD REQUEST (TM 4.6.3.5 - 4.6.3.7)
+   -- Set three character times after HORIZ BLANK H rises when the Counter In
+   -- Use is 0 (first scan of a character line) or the new scroll zone
+   -- flip-flop is set. It then lasts for the whole DMA scan, until the
+   -- terminate flip-flop ends it, or, as a fallback, until the next HORIZ
+   -- BLANK H. The output is the AND of two flip-flops on the same clock, and
+   -- hold_req_ff only rises during blanking when n_term_ff is held at '1', so
+   -- HOLD REQ H cannot glitch.
+   scroll_gate1out <= top_scan or new_scrol_zone_out;
+   hold_req_proc: process (char_clk_i) is
+    begin
+      if rising_edge(char_clk_i) then
+        if (n_term_i = '0' and hblank_i = '0') or n_term_ff = '0' or hcnt = 1 then
+          -- terminator latched on this edge (same condition as the terminate
+          -- flip-flop) or earlier, or no terminator before the next blanking.
+          -- Clearing on the same edge as the terminate flip-flop keeps
+          -- hold_req_ff low by the time HORIZ BLANK H releases n_term_ff.
+          hold_req_ff <= '0';
+        elsif hcnt = 2 and scroll_gate1out = '1' then
+          hold_req_ff <= '1';
+        end if;
+      end if;
+   end process hold_req_proc;
+   hold_req_int <= hold_req_ff and n_term_ff;
+   -- On double-width and double-height lines (D WIDTH L or D HEIGHT L low)
+   -- HOLD REQUEST is extended by two character times (TM 4.6.3.7).
+   hreq_gate1out <= hold_req_int and not (latch2(1) and latch2(0));
+   hold_req_o <= hold_req_int or hreq_gate1out_delayed;
 
   -- O-Off/D-Dim/N-Normal/B-Bright/X-NA 
   -- char attr vector -> Rev,Underline,Bold,Blink

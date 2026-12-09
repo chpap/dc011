@@ -20,6 +20,7 @@ end entity htiming;
 architecture rtl of htiming is
     signal    hblank :  std_ulogic := '0';
     signal    hdrive:  std_ulogic := '0';
+    signal    last_in_group:  std_ulogic;
 begin
     process_hdrive: process (div_in) is
     begin
@@ -44,8 +45,15 @@ begin
     end process process_hblank; 
     hblank_o <= hblank and not rst_i;
 
-    process_addr_cnt_on: process (div_in,hblank) is
+    last_in_group <= '1' when (mode80_i = '1' and div_in(2 downto 0) = "010") or
+                              (mode80_i = '0' and div_in(2 downto 0) = "100") else '0';
+    process_addr_cnt_on: process (div_in,hblank,last_in_group) is
     begin
+	-- ADDR CNT ON H must allow exactly three ADDR CNT pulses before
+	-- HORIZ BLANK H falls, in both column modes (TM 4.6.2.4, Figure 4-6-8).
+	-- It starts on the last character of a first-stage group: count 2 of
+	-- 0..2 in 80 columns, count 4 of 0..4 in 132 columns. The old decode
+	-- started at count 2 in both modes, which gave 5 pulses in 132 columns.
 	addr_cnt_on_o <=  (hblank and 
 			  (
 			     div_in(5) and not div_in(4) 
@@ -53,7 +61,7 @@ begin
 			     (
 			       div_in(3)
 			       or 
-			       (not div_in(3) and not div_in(2) and div_in(1))
+			       (not div_in(3) and last_in_group)
 		             )
 		           )
                          );

@@ -101,7 +101,7 @@ BITSTREAM = $(BUILD_DIR)/$(PROJECT).bit
 FILENAME_V =$(BUILD_DIR)/$(PROJECT).v
 
 
-.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf
+.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf dc012_dma
 all: $(BITSTREAM)
 
 # 1. Σύνθεση (VHDL -> JSON) μέσω GHDL plugin
@@ -235,6 +235,21 @@ dc011_linebuf:
 	  c=$$(echo $$m | cut -d, -f1); w=$$(echo $$m | cut -d, -f2); \
 	  echo "== DC011 line buffer: 132col $$c  double-width $$w"; \
 	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc011_linebuf_tb -gCOLS132=$$c -gDW=$$w --ieee-asserts=disable || exit 1; \
+	done
+
+# Self-checking DC012 DMA test (tb/dc012_dma_tb.vhd), DC011 and DC012 wired as
+# on sheet BV4: scan count sequence, one HOLD REQ per 10 scans lasting until
+# the terminator, one ADDR LD per DMA, DC011 ADDR CNT priming pulses and
+# double width. Each entry: 132-column flag,
+# double-width lines.
+DC012_DMA_MODES = 0,0 0,1 1,0 1,1
+dc012_dma:
+	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(DC0112_SOURCES) tb/dc012_dma_tb.vhd
+	$(GHDL_CMD) -e $(GHDL_FLAGS) dc012_dma_tb
+	@for m in $(DC012_DMA_MODES); do \
+	  c=$$(echo $$m | cut -d, -f1); w=$$(echo $$m | cut -d, -f2); \
+	  echo "== DC012 DMA: 132col $$c  double-width $$w"; \
+	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc012_dma_tb -gCOLS132=$$c -gDWLINE=$$w --ieee-asserts=disable || exit 1; \
 	done
 
 dc012:
