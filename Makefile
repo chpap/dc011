@@ -101,7 +101,7 @@ BITSTREAM = $(BUILD_DIR)/$(PROJECT).bit
 FILENAME_V =$(BUILD_DIR)/$(PROJECT).v
 
 
-.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf dc012_dma
+.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf dc012_dma bv5_video
 all: $(BITSTREAM)
 
 # 1. Σύνθεση (VHDL -> JSON) μέσω GHDL plugin
@@ -252,6 +252,19 @@ dc012_dma:
 	  c=$$(echo $$m | cut -d, -f1); w=$$(echo $$m | cut -d, -f2); \
 	  echo "== DC012 DMA: 132col $$c  double-width $$w"; \
 	  $(GHDL_CMD) -r $(GHDL_FLAGS) dc012_dma_tb -gCOLS132=$$c -gDWLINE=$$w --ieee-asserts=disable || exit 1; \
+	done
+
+# Self-checking video path test (tb/bv5_video_tb.vhd): BV4 + BV5 with a screen
+# RAM model; the serial video of every character, from column 0, must match
+# the character ROM dots on the DMA scan and on line buffer scans.
+BV5_VIDEO_SOURCES = utils_pkg.vhd vt100_pkg.vhd xilinx_block_ram_pkg.vhd xilinx_block_ram.vhd \
+                    sram.vhd fontrom.vhd BV4.vhd BV5.vhd
+bv5_video:
+	$(GHDL_CMD) -a $(GHDL_FLAGS) $(SIM_MODELS) $(DC0112_SOURCES) $(BV5_VIDEO_SOURCES) tb/bv5_video_tb.vhd
+	$(GHDL_CMD) -e $(GHDL_FLAGS) bv5_video_tb
+	@for c in 0 1; do \
+	  echo "== BV5 video: 132col $$c"; \
+	  $(GHDL_CMD) -r $(GHDL_FLAGS) bv5_video_tb -gCOLS132=$$c --ieee-asserts=disable || exit 1; \
 	done
 
 dc012:

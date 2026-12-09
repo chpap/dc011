@@ -41,12 +41,16 @@ begin
         end if;
     end process;
 
-    -- Ανίχνευση Ανερχόμενης Ακμής (Rising Edge Detection)
-    --en1 <= clk1_rr and (not clk1_rrr);
-    --en2 <= clk2_rr and (not clk2_rrr);
-
-    -- Ανίχνευση Ακμής (Falling Edge Detection)
-    en1 <= clk1_rrr and (not clk1_rr);
+    -- clk1 = ADDR CNT H: count on its rising edge, like the CUP input of the
+    -- 74LS193 counters (E21, E25, E30). That edge is the CHAR CLK rising
+    -- edge, on which the address latches (E26, E33) capture the count, so
+    -- they hold the count from before the increment and the first address of
+    -- a DMA is the loaded one. Counting on the falling edge (half a character
+    -- earlier) put the loaded address + 1 on the bus first and dropped the
+    -- first character of every line.
+    en1 <= clk1_rr and (not clk1_rrr);
+    -- clk2 = ADDR LD L: load on its falling edge (the 74LS193 load is active
+    -- low)
     en2 <= clk2_rrr and (not clk2_rr);
 
     -- Κεντρικός Καταμετρητής
@@ -195,12 +199,22 @@ begin
 ----------- fontrom selection
    char_gen_data <= char_gen_data_norm when BV1_ALT_CHAR_SEL_L_i = '1' else char_gen_data_alt;
 ---- VSR
-   VSR_PROC: process(BV4_DOT_CLK_H_i,BV4_VSR_LOAD_H_i,video_shift_reg,char_gen_data)
+   -- 74S299 (E10) with S0 = 1 and S1 = VSR LOAD H. The load is synchronous
+   -- (TM 4.6.2.4): on a DOT CLK rising edge with VSR LOAD H high the register
+   -- loads instead of shifting. H keeps its value (pin 16 is tied to QH'), so
+   -- the first dot of a character repeats the last dot of the previous one;
+   -- G..A take ROM D7..D1. Otherwise it shifts A -> H with SR (the E13
+   -- flip-flop, ROM D0) entering at A. It used to load asynchronously while
+   -- VSR LOAD H was high, which synthesises to per-bit asynchronous set and
+   -- clear and needs the ROM data valid at the start of the load pulse.
+   VSR_PROC: process(BV4_DOT_CLK_H_i)
    begin
-      if(BV4_VSR_LOAD_H_i = '1') then
-          video_shift_reg <= video_shift_reg(7) & char_gen_data(7 downto 1);
-      elsif rising_edge(BV4_DOT_CLK_H_i) then
-          video_shift_reg <= std_ulogic_vector(shift_left(unsigned(video_shift_reg),1)) or ("0000000" & SR) ;
+      if rising_edge(BV4_DOT_CLK_H_i) then
+         if BV4_VSR_LOAD_H_i = '1' then
+            video_shift_reg <= video_shift_reg(7) & char_gen_data(7 downto 1);
+         else
+            video_shift_reg <= video_shift_reg(6 downto 0) & SR;
+         end if;
       end if;
    end process;
    BV5_SERIAL_VIDEO_H_o <= video_shift_reg(7);
