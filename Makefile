@@ -101,7 +101,7 @@ BITSTREAM = $(BUILD_DIR)/$(PROJECT).bit
 FILENAME_V =$(BUILD_DIR)/$(PROJECT).v
 
 
-.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf dc012_dma dc012_scroll bv5_video nvr i8228 dc012_noterm scan_doubler
+.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf dc012_dma dc012_scroll bv5_video nvr i8228 dc012_noterm scan_doubler kb_uart
 all: $(BITSTREAM)
 
 # 1. Σύνθεση (VHDL -> JSON) μέσω GHDL plugin
@@ -334,6 +334,15 @@ nvr:
 i8228:
 	iverilog -g2012 -o $(BUILD_DIR)/i8228_tb tb/i8228_tb.v vm80a/vm80a.v vm80a/i8224.v vm80a/i8228.sv vm80a/i8xxx.v
 	vvp -n $(BUILD_DIR)/i8228_tb
+
+# Keyboard test button (kb_uart.vhd): each BTNU press is reported in the
+# keyboard scan as the next VT100 key address. Self-checking.
+KB_UART_SOURCES = dc0112_pkg.vhd ff.vhd TR1602.vhd utils_pkg.vhd xilinx_block_ram_pkg.vhd \
+	x11_pkg.vhd vt100_pkg.vhd ps2_keyboard.vhd ps2_keyboard_to_ascii.vhd debounce.vhd kb_uart.vhd
+kb_uart:
+	$(GHDL_CMD) -a $(GHDL_FLAGS) $(KB_UART_SOURCES) tb/kb_uart_tb.vhd
+	$(GHDL_CMD) -e $(GHDL_FLAGS) kb_uart_tb
+	$(GHDL_CMD) -r $(GHDL_FLAGS) kb_uart_tb --ieee-asserts=disable
 
 tr1602:
 	@mkdir -p $(WAVES_DIR)
