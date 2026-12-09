@@ -308,7 +308,15 @@ begin
 	  end if;
 	  end if;
   end process;
-  addr_count_o <= ( ( char_clk and hold_req) or not addr_cnt_mask);
+  -- addr_count_o is sampled as a clock by BV5. It used to be
+  -- (char_clk and hold_req) or not addr_cnt_mask. hold_req falling clears
+  -- addr_cnt_mask through its asynchronous reset, so with char_clk high the
+  -- AND term dropped before the OR term rose and the output could dip for a
+  -- few ns: an extra falling edge, which BV5 counts. addr_cnt_mask can only
+  -- be '1' while hold_req is '1', so hold_req adds nothing to the AND term;
+  -- without it, hold_req changes reach the output only through
+  -- addr_cnt_mask, one input at a time, and no dip is possible.
+  addr_count_o <= char_clk or not addr_cnt_mask;
   --addr_count_o <= ( ( char_clk and not hblank and hold_req )  or (hblank and not addr_cnt_on) or vrst_o) ;
   --addr_count_o <=   ((addr_cnt_on or  hold_req) and (char_clk  )) when double_width = '0'
   --		    else  ((addr_cnt_on or  hold_req) and (char_clk  and   (not hblank) and char_clk_half));
