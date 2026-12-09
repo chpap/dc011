@@ -73,6 +73,8 @@ architecture rtl of vt100 is
   signal BV3_XMIT_FLAG_H: std_ulogic := '0';
   signal BV3_REC_FLAG_H: std_ulogic := '0';
   signal BV3_OPTION_PRESENT_H: std_ulogic := '0';
+  signal BV3_DB: std_ulogic_vector(7 downto 0);
+  signal BV3_DB_EN_L: std_ulogic;
   signal BV4_T_HOLD_REQ_H: std_ulogic;
   signal BV4_HS_CLK_H: std_ulogic;
   signal BV4_SC_H : std_ulogic_vector(3 downto 0);
@@ -138,14 +140,15 @@ begin
       clk_i => clk100_i,
       clk24_i => clk24_07_i,
       A0_H_i => A0_H,
-      DB_0_o => open,
+      DB_0_o => BV3_DB,
+      DB_EN_L_o => BV3_DB_EN_L,
       DB_0_i => DB_0,
       DO_0_i => DO_0,
       LBA_i => LBA,
       BV6_IO_WR_L_i => BV6_IO_WR_L,
       BV6_IO_RD_L_i => BV6_IO_RD_L,
       BV6_RESET_H_i => BV6_RESET_H,
-      BV6_F2_TTL_i => '0',
+      BV6_F2_TTL_i => BV6_F2_TTL,
       BV3_XMIT_FLAG_H_o => BV3_XMIT_FLAG_H,
       BV3_REC_FLAG_H_o => BV3_REC_FLAG_H,
       BV2_WRITE_BAUD_H_i => BV2_WRITE_BAUD_H,
@@ -153,7 +156,7 @@ begin
       BV2_n_SPDS_i => BV2_n_SPDS,
       BV2_MODEM_RD_L_i => BV2_MODEM_RD_L,
       DSR_i => '0',
-      DTR_o => open,
+      DTR_o => open,   -- no modem control pins on the board
       RTS_o => open,
       TXD_o => txd0,
       SPD_SEL_o => open,
@@ -250,6 +253,8 @@ begin
       BV6_IO_WR_L_o => BV6_IO_WR_L,
       BV3_XMIT_FLAG_H_i => BV3_XMIT_FLAG_H,
       BV3_REC_FLAG_H_i => BV3_REC_FLAG_H,
+      BV3_DB_i => BV3_DB,
+      BV3_DB_EN_L_i => BV3_DB_EN_L,
       BV2_KBD_WR_L_i => BV2_KBD_WR_L,
       BV2_KBD_RD_L_i => BV2_KBD_RD_L,
       BV4_EVEN_FIELD_L_i => BV4_EVEN_FIELD_L,
