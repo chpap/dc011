@@ -67,6 +67,8 @@ architecture Behavioral of i8251A is
     signal tx_sr        : STD_LOGIC_VECTOR(7 downto 0) := (others => '1');
     signal tx_bit_cnt   : integer range 0 to 7 := 0;
     signal tx_parity_bit: STD_LOGIC := '0';
+    signal tx_tick_cnt  : integer range 0 to 127 := 0;
+    signal tx_out       : STD_LOGIC := '1';
 
     -- Receiver State Variables
     type rx_state_type is (RX_IDLE, RX_START, RX_DATA, RX_PARITY, RX_STOP);
@@ -202,13 +204,21 @@ begin
 
     -------------------------------------------------------------------------
     -- Asynchronous Serial Transmitter Core
+    --
+    -- Each state is one step. A step happens on a TxC falling edge once
+    -- tx_tick_cnt has run down, so a bit lasts 1, 16 or 64 TxC periods as the
+    -- mode register's baud factor asks. The stop bit lasts 1, 1.5 or 2 bit
+    -- times (1.5 is rounded up to 2 in x1 mode).
     -------------------------------------------------------------------------
     process(clk_i, reset_i)
-        variable max_bits : integer;
+        variable max_bits  : integer;
+        variable bit_ticks : integer range 1 to 64;
+        variable stop_ticks: integer range 1 to 128;
     begin
         if reset_i = '1' then
             tx_state     <= TX_IDLE;
-            txd_i          <= '1';
+            tx_out       <= '1';
+            tx_tick_cnt  <= 0;
             flag_txempty <= '1';
         elsif rising_edge(clk_i) then
             case char_len is
@@ -218,50 +228,78 @@ begin
                 when others => max_bits := 7; -- 8 Bits
             end case;
 
+            case baud_factor is
+                when "10"   => bit_ticks := 16;
+                when "11"   => bit_ticks := 64;
+                when others => bit_ticks := 1;
+            end case;
+
+            case stop_bits is
+                when "10"   => -- 1.5 stop bits
+                    if bit_ticks = 1 then
+                        stop_ticks := 2;
+                    else
+                        stop_ticks := bit_ticks + bit_ticks / 2;
+                    end if;
+                when "11"   => stop_ticks := 2 * bit_ticks;
+                when others => stop_ticks := bit_ticks;
+            end case;
+
             if txc_falling = '1' then
-                case tx_state is
-                    when TX_IDLE =>
-                        txd_i <= '1';
-                        if flag_txrdy = '0' and command_reg(0) = '1' then
-                            tx_sr        <= tx_data_reg;
-                            flag_txempty <= '0';
-                            tx_state     <= TX_START;
-                        else
-                            flag_txempty <= '1';
-                        end if;
-
-                    when TX_START =>
-                        txd_i           <= '0';
-                        tx_bit_cnt    <= 0;
-                        tx_parity_bit <= parity_odd;
-                        tx_state      <= TX_DATA;
-
-                    when TX_DATA =>
-                        txd_i           <= tx_sr(0);
-                        tx_parity_bit <= tx_parity_bit xor tx_sr(0);
-                        tx_sr         <= '0' & tx_sr(7 downto 1);
-                        
-                        if tx_bit_cnt = max_bits then
-                            if parity_en = '1' then
-                                tx_state <= TX_PARITY;
+                if tx_tick_cnt /= 0 then
+                    tx_tick_cnt <= tx_tick_cnt - 1;
+                else
+                    case tx_state is
+                        when TX_IDLE =>
+                            tx_out <= '1';
+                            if flag_txrdy = '0' and command_reg(0) = '1' then
+                                tx_sr        <= tx_data_reg;
+                                flag_txempty <= '0';
+                                tx_state     <= TX_START;
                             else
-                                tx_state <= TX_STOP;
+                                flag_txempty <= '1';
                             end if;
-                        else
-                            tx_bit_cnt <= tx_bit_cnt + 1;
-                        end if;
 
-                    when TX_PARITY =>
-                        txd_i      <= tx_parity_bit;
-                        tx_state <= TX_STOP;
+                        when TX_START =>
+                            tx_out        <= '0';
+                            tx_bit_cnt    <= 0;
+                            tx_parity_bit <= parity_odd;
+                            tx_tick_cnt   <= bit_ticks - 1;
+                            tx_state      <= TX_DATA;
 
-                    when TX_STOP =>
-                        txd_i      <= '1';
-                        tx_state <= TX_IDLE;
-                end case;
+                        when TX_DATA =>
+                            tx_out        <= tx_sr(0);
+                            tx_parity_bit <= tx_parity_bit xor tx_sr(0);
+                            tx_sr         <= '0' & tx_sr(7 downto 1);
+                            tx_tick_cnt   <= bit_ticks - 1;
+
+                            if tx_bit_cnt = max_bits then
+                                if parity_en = '1' then
+                                    tx_state <= TX_PARITY;
+                                else
+                                    tx_state <= TX_STOP;
+                                end if;
+                            else
+                                tx_bit_cnt <= tx_bit_cnt + 1;
+                            end if;
+
+                        when TX_PARITY =>
+                            tx_out      <= tx_parity_bit;
+                            tx_tick_cnt <= bit_ticks - 1;
+                            tx_state    <= TX_STOP;
+
+                        when TX_STOP =>
+                            tx_out      <= '1';
+                            tx_tick_cnt <= stop_ticks - 1;
+                            tx_state    <= TX_IDLE;
+                    end case;
+                end if;
             end if;
         end if;
     end process;
+
+    -- Command bit 3 (SBRK) forces TxD low.
+    txd_i <= '0' when command_reg(3) = '1' else tx_out;
 
     -------------------------------------------------------------------------
     -- Asynchronous Serial Receiver Core
@@ -269,6 +307,7 @@ begin
     process(clk_i, reset_i)
         variable max_bits   : integer;
         variable match_tick : integer;
+        variable half_tick  : integer;
     begin
         if reset_i = '1' then
             rx_state     <= RX_IDLE;
@@ -288,11 +327,11 @@ begin
                 when others => max_bits := 7;
             end case;
 
-            if baud_factor = "10" then 
-                match_tick := 15; -- x16 mode
-            else 
-                match_tick := 0;  -- x1 mode
-            end if;
+            case baud_factor is
+                when "10"   => match_tick := 15; half_tick := 7;  -- x16 mode
+                when "11"   => match_tick := 63; half_tick := 31; -- x64 mode
+                when others => match_tick := 0;  half_tick := 0;  -- x1 mode
+            end case;
 
             if rxc_falling = '1' then
                 case rx_state is
@@ -303,8 +342,8 @@ begin
                         end if;
 
                     when RX_START =>
-                        if baud_factor = "10" then
-                            if rxc_tick_cnt = 7 then
+                        if baud_factor(1) = '1' then
+                            if rxc_tick_cnt = half_tick then
                                 if rxd_i = '0' then
                                     rxc_tick_cnt <= 0;
                                     rx_bit_cnt   <= 0;
