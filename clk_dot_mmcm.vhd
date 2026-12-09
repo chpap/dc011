@@ -14,6 +14,8 @@
 --   CLKOUT0 = VCO / 54          = 16.1616 MHz (= 2/3 of the input)
 --   CLKFBOUT = VCO / 36          = input frequency, fed back through a BUFG,
 --   so CLKOUT0's rising edges line up with the input's (one in every three).
+--   CLKOUT1 = VCO / 18          = 48.4848 MHz (2 x input), scan doubler
+--   CLKOUT2 = VCO / 9           = 96.9697 MHz (4 x input), scan doubler
 -- If the PLL output frequency changes, update CLKIN1_PERIOD; the 2/3 ratio
 -- holds for any input that keeps the VCO in range.
 --
@@ -28,6 +30,8 @@ entity clk_dot_mmcm is
     clk24_i  : in  std_logic;  -- DC011 master clock (PLL "24.07 MHz" output)
     reset_i  : in  std_logic;  -- active high, e.g. not PLL locked
     clk16_o  : out std_logic;  -- 2/3 of clk24_i: 80-column dot clock
+    clk48_o  : out std_logic;  -- 2 x clk24_i: scan doubler sample clock
+    clk97_o  : out std_logic;  -- 4 x clk24_i: scan doubler VGA pixel clock
     locked_o : out std_logic
   );
 end entity;
@@ -45,6 +49,8 @@ architecture rtl of clk_dot_mmcm is
       CLKOUT0_DUTY_CYCLE   : real    := 0.500;
       CLKOUT0_PHASE        : real    := 0.000;
       CLKOUT0_USE_FINE_PS  : boolean := FALSE;
+      CLKOUT1_DIVIDE       : integer := 1;
+      CLKOUT2_DIVIDE       : integer := 1;
       COMPENSATION         : string  := "ZHOLD";
       DIVCLK_DIVIDE        : integer := 1;
       REF_JITTER1          : real    := 0.010;
@@ -96,6 +102,8 @@ architecture rtl of clk_dot_mmcm is
 
   signal clk_fb_out, clk_fb_in : std_logic;
   signal clk16_unbuffered      : std_logic;
+  signal clk48_unbuffered      : std_logic;
+  signal clk97_unbuffered      : std_logic;
 begin
   mmcm_inst : MMCME2_ADV
     generic map (
@@ -107,6 +115,8 @@ begin
       CLKOUT0_DIVIDE_F => 54.000,   -- 16.1616 MHz = 2/3 of input (integer divide)
       CLKOUT0_PHASE    => 0.000,
       CLKOUT0_DUTY_CYCLE => 0.500,
+      CLKOUT1_DIVIDE   => 18,       -- 48.4848 MHz = 2 x input (scan doubler)
+      CLKOUT2_DIVIDE   => 9,        -- 96.9697 MHz = 4 x input (scan doubler)
       COMPENSATION     => "ZHOLD",
       STARTUP_WAIT     => FALSE
     )
@@ -119,9 +129,9 @@ begin
       CLKFBOUTB    => open,
       CLKOUT0      => clk16_unbuffered,
       CLKOUT0B     => open,
-      CLKOUT1      => open,
+      CLKOUT1      => clk48_unbuffered,
       CLKOUT1B     => open,
-      CLKOUT2      => open,
+      CLKOUT2      => clk97_unbuffered,
       CLKOUT2B     => open,
       CLKOUT3      => open,
       CLKOUT3B     => open,
@@ -149,4 +159,6 @@ begin
   -- Feedback through a BUFG so the output is phase-aligned with clk24_i.
   bufg_fb : BUFG port map (I => clk_fb_out, O => clk_fb_in);
   bufg_16 : BUFG port map (I => clk16_unbuffered, O => clk16_o);
+  bufg_48 : BUFG port map (I => clk48_unbuffered, O => clk48_o);
+  bufg_97 : BUFG port map (I => clk97_unbuffered, O => clk97_o);
 end architecture;
