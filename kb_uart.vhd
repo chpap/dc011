@@ -8,7 +8,9 @@ use work.vt100_pkg.all;
 entity kb_uart is
    GENERIC(
       clk_freq                  : INTEGER := 100_000_000; --system clock frequency in Hz
-      ps2_debounce_counter_size : INTEGER := 9);         --set such that 2^size/clk_freq = 5us (size = 8 for 50MHz)
+      ps2_debounce_counter_size : INTEGER := 9;          --set such that 2^size/clk_freq = 5us (size = 8 for 50MHz)
+      btn_debounce_cycles       : POSITIVE := 1_000_000;  -- test button debounce (10 ms at 100 MHz)
+      btn_min_hold_cycles       : NATURAL := 10_000_000); -- shortest key-down time per press (100 ms at 100 MHz)
    port( clk_i : in std_ulogic;
       RX_KBD_o: out std_ulogic;
       TX_KBD_i: in std_ulogic;
@@ -48,7 +50,13 @@ architecture rtl of kb_uart is
     SIGNAL ps2_code_new_org  : STD_LOGIC;                             --new PS2 code flag from ps2_keyboard component
     SIGNAL ps2_code_new      : STD_LOGIC;                             --new PS2 code flag from ps2_keyboard component
     SIGNAL ps2_code          : STD_LOGIC_VECTOR(7 DOWNTO 0);          --PS2 code input form ps2_keyboard component
-    SIGNAL ps2_testcode      : STD_LOGIC_VECTOR(7 DOWNTO 0) := (others=>'0');
+    signal btn_sync     : std_ulogic_vector(1 downto 0) := "00";
+    signal btn_db       : std_ulogic := '0';
+    signal btn_db_cnt   : natural range 0 to btn_debounce_cycles - 1 := 0;
+    signal btn_hold_cnt : natural range 0 to btn_min_hold_cycles := 0;
+    signal btn_next     : std_ulogic_vector(6 downto 0) := (others => '0');
+    signal btn_key      : std_ulogic_vector(6 downto 0) := (others => '0');
+    signal btn_key_down : std_ulogic := '0';
  
     COMPONENT ps2_keyboard_to_ascii IS
     GENERIC(
@@ -66,16 +74,53 @@ begin
     ps2_keyboard_0:  ps2_keyboard_to_ascii
     GENERIC MAP(clk_freq => clk_freq, debounce_counter_size => ps2_debounce_counter_size)
     PORT MAP(clk => clk_i, ps2_clk => ps2_clk, ps2_data => ps2_data, ascii_new => ps2_code_new_org, ascii_code => ps2_code(6 downto 0));
-    ps2_code_new <= ps2_code_new_org or btn1_i;
-    ps2_proc: process(ps2_code_new)
-	begin
-        if rising_edge(ps2_code_new) then
-	      data_in <= ps2_code when btn1_i = '0' else
-		ps2_testcode;
-	      ps2_testcode <= ps2_testcode + 1;
-              DEBUG(7 downto 0) <= data_in;
-	end if;
-	end process ps2_proc;
+    ps2_code_new <= ps2_code_new_org;
+
+    -- Test button: each press types the next VT100 key address.
+    --
+    -- The button (raw, not debounced) is synchronised to clk_i and debounced
+    -- for ~10 ms. On each press btn_key takes the value of btn_next, which
+    -- then counts up (0x00..0x7E, 0x7F is skipped because the keyboard
+    -- always sends it as the end-of-scan marker). While the button is held,
+    -- and for at least ~100 ms after the press, btn_key_down is high and the
+    -- scan logic below reports btn_key as a pressed key, exactly as if the
+    -- switch at that matrix address were closed. The firmware asks for a
+    -- scan once per vertical interval, so a quick press is still seen in
+    -- several scans; holding the button gives the firmware's auto-repeat.
+    btn_proc: process(clk_i)
+    begin
+       if rising_edge(clk_i) then
+          btn_sync <= btn_sync(0) & btn1_i;
+          if btn_hold_cnt /= 0 then
+             btn_hold_cnt <= btn_hold_cnt - 1;
+          end if;
+          if btn_sync(1) = btn_db then
+             btn_db_cnt <= 0;
+          elsif btn_db_cnt = btn_debounce_cycles - 1 then
+             -- input stable for the debounce time: take the new level
+             btn_db_cnt <= 0;
+             btn_db <= btn_sync(1);
+             if btn_sync(1) = '1' then        -- press
+                btn_key <= btn_next;
+                if btn_next = "1111110" then
+                   btn_next <= (others => '0');
+                else
+                   btn_next <= std_ulogic_vector(unsigned(btn_next) + 1);
+                end if;
+                btn_hold_cnt <= btn_min_hold_cycles;
+             end if;
+          else
+             btn_db_cnt <= btn_db_cnt + 1;
+          end if;
+          if btn_db = '1' or btn_hold_cnt /= 0 then
+             btn_key_down <= '1';
+          else
+             btn_key_down <= '0';
+          end if;
+       end if;
+    end process btn_proc;
+    DEBUG(7) <= btn_key_down;
+    DEBUG(6 downto 0) <= btn_key;
 
     TR1602_INST_KB: TR1602
         port map (
@@ -216,12 +261,16 @@ begin
 	  -----------------------------
 	    
 
-    match_proc: process(counter,ps2_code) -- TODO
-	begin  
-      if (ps2_code = counter(7 downto 1) and ps2_code_new = '1') or (counter(7 downto 1) = x"7F") then
+    -- Key Down: the switch matrix. Address 0x7F is hard-wired down (end of
+    -- scan); the test button closes the switch at address btn_key.
+    match_proc: process(counter,ps2_code,ps2_code_new,btn_key,btn_key_down)
+	begin
+      if (ps2_code = counter(7 downto 1) and ps2_code_new = '1') -- TODO: PS/2 key -> VT100 address
+         or (btn_key_down = '1' and counter(7 downto 1) = btn_key)
+         or (counter(7 downto 1) = x"7F") then
 	        n_counter_match <= '0';
 	  else
-	        n_counter_match <= '1';         
+	        n_counter_match <= '1';
 	  end if;
 	end process match_proc;
     KB2_KEY_DOWN_L <= n_counter_match;
