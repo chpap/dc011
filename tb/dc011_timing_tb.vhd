@@ -11,6 +11,16 @@
 --   * composite vsync: 2*EQ_LEN equalizing pulses and EQ_LEN broad
 --     (serrated) pulses in every field
 --   * character clock period = 10 dots (80 col) or 9 dots (132 col)
+--   * video shift register load (vsr_ld): DOTS dot clocks from one load to
+--     the next (one character, or two characters of double-width dots) and
+--     exactly one dot clock rising edge while it is high
+--
+-- With DW = 1 every other line is double width (the DC011 double_width
+-- flip-flop is forced on and off at each hdrive, during horizontal
+-- blanking), as on a screen mixing single and double-width lines. The
+-- checks above then also show that the character clock stays at 9/10 dots
+-- and that hdrive does not move on double-width lines. vsr_ld checks skip
+-- the loads on either side of a width change.
 --
 -- DC011 write data (d1 d0): 0 = 80 col + interlaced, 1 = 132 col + interlaced,
 --                           2 = 60 Hz non-interlaced, 3 = 50 Hz non-interlaced
@@ -26,6 +36,7 @@
 --                    eq_len in dc0112_pkg.vhd): 6 at 60 Hz, 5 at 50 Hz.
 --                    Each field must have 2*EQ_LEN equalizing pulses and
 --                    EQ_LEN broad pulses.
+--   DW             : 1 to alternate single and double-width lines
 --
 -- Run all modes with:  make dc011_timing
 -- ============================================================================
@@ -39,7 +50,8 @@ entity dc011_timing_tb is
     MODE_B     : integer := 2;
     HALF_LINES : integer := 524;
     COLS132    : integer := 0;
-    EQ_LEN     : integer := 6
+    EQ_LEN     : integer := 6;
+    DW         : integer := 0
   );
 end entity;
 
@@ -95,7 +107,28 @@ begin
     wait;
   end process;
 
+  -- Double width on every other line (DW = 1).
+  dw_drive: process
+    alias dwsig is << signal .dc011_timing_tb.dut.double_width : std_ulogic >>;
+    variable dw_on : boolean := false;
+  begin
+    if DW = 0 then wait; end if;
+    wait for 2 us;                                   -- after the mode writes
+    while not done loop
+      wait until nhd = '0' or done;
+      dw_on := not dw_on;
+      if dw_on then dwsig <= force '1'; else dwsig <= force '0'; end if;
+    end loop;
+    wait;
+  end process;
+
   check: process
+    alias dwsig is << signal .dc011_timing_tb.dut.double_width : std_ulogic >>;
+    variable dots                 : integer;
+    variable dots_since, dots_in  : integer := 0;
+    variable t_ld                 : time := 0 ns;
+    variable dw_ld                : std_ulogic := '0';
+    variable n_ld_s, n_ld_d       : integer := 0;
     variable t_h, t_cs, t_c, t_vr : time := 0 ns;
     variable n_rise               : integer := 0;
     variable errors               : integer := 0;
@@ -103,10 +136,36 @@ begin
     variable n_eq, n_broad        : integer := 0;
     variable w                    : time;
   begin
-    if COLS132 = 1 then t_char := 9 * T24; else t_char := 15 * T24; end if;
+    if COLS132 = 1 then t_char := 9 * T24; dots := 9; else t_char := 15 * T24; dots := 10; end if;
     wait for 2 us;                                   -- after the mode writes
     while n_rise <= N_FIELDS + 1 loop
-      wait on nhd, vdr, cclk, csync;
+      wait on nhd, vdr, cclk, csync, dot, vsr;
+
+      -- video shift register load
+      -- A dot edge at the same instant as a vsr_ld edge counts with the
+      -- value vsr_ld had just before it (in hardware vsr_ld changes a
+      -- clock-to-out delay after the clk24 edge that also makes this dot
+      -- edge in 132 columns).
+      if dot'event and dot = '1' then
+        dots_since := dots_since + 1;
+        if (vsr = '1' and not vsr'event) or (vsr = '0' and vsr'event) then
+          dots_in := dots_in + 1;
+        end if;
+      end if;
+      if vsr'event and vsr = '1' then
+        if t_ld > 0 ns and dwsig = dw_ld and dots_since /= dots then
+          report "vsr_ld " & integer'image(dots_since) & " dot clocks after the previous one, expected "
+            & integer'image(dots) & " (double width " & std_ulogic'image(dwsig) & ")" severity error;
+          errors := errors + 1;
+        end if;
+        if dwsig = '1' then n_ld_d := n_ld_d + 1; else n_ld_s := n_ld_s + 1; end if;
+        t_ld := now; dw_ld := dwsig; dots_since := 0; dots_in := 0;
+      end if;
+      if vsr'event and vsr = '0' and t_ld > 0 ns and dwsig = dw_ld and dots_in /= 1 then
+        report "vsr_ld high over " & integer'image(dots_in) & " dot clock edges, expected 1 (double width "
+          & std_ulogic'image(dwsig) & ")" severity error;
+        errors := errors + 1;
+      end if;
 
       -- horizontal drive period
       if nhd'event and nhd = '0' then
@@ -181,6 +240,11 @@ begin
       end if;
     end loop;
 
+    if DW = 1 and (n_ld_s = 0 or n_ld_d = 0) then
+      report "double-width test saw " & integer'image(n_ld_s) & " single and " & integer'image(n_ld_d)
+        & " double-width loads" severity error;
+      errors := errors + 1;
+    end if;
     if errors = 0 then
       report "DC011 TIMING PASSED (mode " & integer'image(MODE_A) & "," & integer'image(MODE_B) & ")";
     else

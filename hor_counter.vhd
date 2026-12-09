@@ -26,6 +26,8 @@ architecture rtl of hor_counter is
     signal div1_out: std_ulogic := '0';
     signal div2_out: std_ulogic := '0';
     signal div3_out: std_ulogic := '0';
+    signal lpos: std_ulogic_vector(2 downto 0);
+    signal lgrp: std_ulogic;
 begin
     
     div1_proc: process(char_clk_i)
@@ -82,13 +84,26 @@ begin
    
     clock_2hf_o <= div2_out;
     clock_hf_o <= div3_out;
+    -- Line buffer address (LBA). Every character of a scan must get its own
+    -- address (VT100 Technical Manual 4.6.2.7, Figures 4-6-10 and 4-6-11).
+    -- lpos is the character's position in its first-stage group counting
+    -- down: 2,1,0 in 80 columns, 4,3,2,1,0 in 132 columns; it gives LBA 2..0.
+    -- The first group of each half scan (second stage at 16, div_o(7)) is
+    -- not otherwise distinct and gets extra bits from the ninth flip-flop.
+    -- The old decode used div1 bits 0 and 1 directly, which is the same in 80
+    -- columns but in 132 columns gave positions 3 and 4 the addresses of
+    -- positions 1 and 0 (85 addresses for 170 characters). LBA 3, 4 and 7,
+    -- which are also used as clocks, are unchanged.
+    lpos <= std_ulogic_vector(to_unsigned(2, 3) - unsigned(div_o(2 downto 0))) when mode80_i = '1' else
+            std_ulogic_vector(to_unsigned(4, 3) - unsigned(div_o(2 downto 0)));
+    lgrp <= div_o(7) and not lpos(1) and not lpos(0);  -- first group, lpos 0 or 4
     LBA_o(7) <= div_o(8) xor div_o(7);
     LBA_o(6) <= div_o(6);
-    LBA_o(5) <= div_o(5) or (div_o(7) and div_o(1));
+    LBA_o(5) <= div_o(5) or lgrp;
     LBA_o(4) <= not div_o(4);
     LBA_o(3) <= div_o(3);
-    LBA_o(2) <= div_o(7);
-    LBA_o(1) <= (div_o(0) nor div_o(1)) or (div_o(7) and div_o(1));
-    LBA_o(0) <= div_o(0) or (div_o(7) and div_o(1)); 
+    LBA_o(2) <= lpos(2) or div_o(7);
+    LBA_o(1) <= lpos(1) or lgrp;
+    LBA_o(0) <= lpos(0) or (lgrp and not lpos(2));
     
 end architecture rtl;

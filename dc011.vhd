@@ -70,10 +70,15 @@ begin
     -- edges in logic and can glitch on an FPGA. It now comes from the MMCM
     -- (clk_mmcme2.vhd) as a real clock, phase-aligned with clk24_i.
     clk80 <= clk16_i;
+    -- The dot counter and the horizontal counter's output delays run on the
+    -- single-width dot clock in every mode. On double-width lines dot_clock
+    -- runs at half rate; clocking the delays with it made char_clk alternate
+    -- 8/10 dots in 132 columns (the count was sampled every other dot) and
+    -- moved hdrive/hblank/LBA 4 dots later on double-width lines.
      dot_counter_inst :dot_counter
      port map(
         dot_clk_s_i => dot_clock_s,
-        dot_clk_i => dot_clock,
+        dot_clk_i => dot_clock_s,
         mode80_i => mode80,
         rst_i => reset_count,
         char_clk_o => char_clk,
@@ -114,7 +119,7 @@ begin
     hor_counter_inst :hor_counter 
     port map (
         char_clk_i => char_clk,
-        clk_delay_i => dot_clock,
+        clk_delay_i => dot_clock_s,
         mode80_i => mode80,
         rst_i  => reset_count,
         div_o => hcdiv_out,
@@ -303,7 +308,15 @@ begin
 	  end if;
 	  end if;
   end process;
-  addr_count_o <= ( ( char_clk and hold_req) or not addr_cnt_mask);
+  -- addr_count_o is sampled as a clock by BV5. It used to be
+  -- (char_clk and hold_req) or not addr_cnt_mask. hold_req falling clears
+  -- addr_cnt_mask through its asynchronous reset, so with char_clk high the
+  -- AND term dropped before the OR term rose and the output could dip for a
+  -- few ns: an extra falling edge, which BV5 counts. addr_cnt_mask can only
+  -- be '1' while hold_req is '1', so hold_req adds nothing to the AND term;
+  -- without it, hold_req changes reach the output only through
+  -- addr_cnt_mask, one input at a time, and no dip is possible.
+  addr_count_o <= char_clk or not addr_cnt_mask;
   --addr_count_o <= ( ( char_clk and not hblank and hold_req )  or (hblank and not addr_cnt_on) or vrst_o) ;
   --addr_count_o <=   ((addr_cnt_on or  hold_req) and (char_clk  )) when double_width = '0'
   --		    else  ((addr_cnt_on or  hold_req) and (char_clk  and   (not hblank) and char_clk_half));
