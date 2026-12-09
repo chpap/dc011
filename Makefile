@@ -101,7 +101,7 @@ BITSTREAM = $(BUILD_DIR)/$(PROJECT).bit
 FILENAME_V =$(BUILD_DIR)/$(PROJECT).v
 
 
-.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf dc012_dma dc012_scroll bv5_video nvr
+.PHONY: all dc011_timing dc011_clkswitch dc011_linebuf dc012_dma dc012_scroll bv5_video nvr i8228
 all: $(BITSTREAM)
 
 # 1. Σύνθεση (VHDL -> JSON) μέσω GHDL plugin
@@ -300,6 +300,11 @@ nvr:
 	$(GHDL_CMD) -a $(GHDL_FLAGS) $(NVR_SOURCES) tb/nvr_tb.vhd
 	$(GHDL_CMD) -e $(GHDL_FLAGS) nvr_tb
 	$(GHDL_CMD) -r $(GHDL_FLAGS) nvr_tb --ieee-asserts=disable
+
+# 8080 + 8224 + 8228 bus cycles (Icarus Verilog). Self-checking.
+i8228:
+	iverilog -g2012 -o $(BUILD_DIR)/i8228_tb tb/i8228_tb.v vm80a/vm80a.v vm80a/i8224.v vm80a/i8228.sv vm80a/i8xxx.v
+	vvp -n $(BUILD_DIR)/i8228_tb
 
 tr1602:
 	@mkdir -p $(WAVES_DIR)
