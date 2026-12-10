@@ -54,7 +54,7 @@ architecture rtl of kb_uart is
     signal btn_db       : std_ulogic := '0';
     signal btn_db_cnt   : natural range 0 to btn_debounce_cycles - 1 := 0;
     signal btn_hold_cnt : natural range 0 to btn_min_hold_cycles := 0;
-    signal btn_next     : std_ulogic_vector(6 downto 0) := (others => '0');
+    signal btn_next     : std_ulogic_vector(6 downto 0) := "1111010";
     signal btn_key      : std_ulogic_vector(6 downto 0) := (others => '0');
     signal btn_key_down : std_ulogic := '0';
  
