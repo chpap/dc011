@@ -28,7 +28,9 @@
 // n_stsb_i and n_busen_i are kept for port compatibility; n_busen_i (tied to
 // HLDA) blocks the write strobes.
 // ============================================================================
-module i8228(
+module i8228 #(
+    parameter D_DELAY = 2   // clk_i cycles of delay on read data to the CPU
+)(
     input           clk_i,
     input           dbin_i,
     input           n_wr_i,
@@ -88,6 +90,17 @@ module i8228(
     assign n_ior_o  = ~(status[6] & rd_en);
     assign n_inta_o = ~(status[0] & rd_en);
 
-    assign d_o = hlda_i ? db_held : db_i;
+    // Read data to the CPU goes through D_DELAY clk_i registers (as in
+    // d1a3b23). This takes the address -> decode -> memory/IO mux path out
+    // of the CPU's single-cycle timing; DBIN lasts tens of clocks, so the
+    // CPU still samples settled data.
+    reg [7:0] d_pipe [0:D_DELAY-1];
+    integer k;
+    always @(posedge clk_i) begin
+        d_pipe[0] <= hlda_i ? db_held : db_i;
+        for (k = 1; k < D_DELAY; k = k + 1)
+            d_pipe[k] <= d_pipe[k-1];
+    end
+    assign d_o = d_pipe[D_DELAY-1];
 
 endmodule
