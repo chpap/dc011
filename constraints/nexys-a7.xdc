@@ -1,3 +1,4 @@
+set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets vt100_inst/BV4_INST/DC011_INT/dot_clk_s_i]
 set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets vt100_inst/BV4_INST/DC011_INT/dot_clock_d]
 set_property -dict {PACKAGE_PIN E3 IOSTANDARD LVCMOS33} [get_ports clk100]
 set_property -dict {PACKAGE_PIN J15 IOSTANDARD LVCMOS33} [get_ports {sw[0]}]
