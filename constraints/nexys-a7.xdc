@@ -1,3 +1,5 @@
+set_property CLOCK_DEDICATED_ROUTE FALSE [get_nets plle2_inst/clk_24_07]
+set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets vt100_inst/BV4_INST/DC011_INT/dot_clock_d]
 set_property -dict {PACKAGE_PIN E3 IOSTANDARD LVCMOS33} [get_ports clk100]
 set_property -dict {PACKAGE_PIN J15 IOSTANDARD LVCMOS33} [get_ports {sw[0]}]
 set_property -dict {PACKAGE_PIN L16 IOSTANDARD LVCMOS33} [get_ports {sw[1]}]
