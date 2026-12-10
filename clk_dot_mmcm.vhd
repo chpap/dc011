@@ -16,6 +16,11 @@
 --   so CLKOUT0's rising edges line up with the input's (one in every three).
 --   CLKOUT1 = VCO / 18          = 48.4848 MHz (2 x input), scan doubler
 --   CLKOUT2 = VCO / 9           = 96.9697 MHz (4 x input), scan doubler
+--   CLKOUT3 = VCO / 36          = 24.2424 MHz (= input). The design uses this
+--   one, not the PLL output, as its 24 MHz clock: all four outputs leave the
+--   same MMCM through matched BUFGs, so clk24 and clk16 stay phase-aligned
+--   however the PLL output is routed to CLKIN1. (Using the PLL output beside
+--   clk16 gave 2.4 ns of skew and hold violations in DC011.)
 -- If the PLL output frequency changes, update CLKIN1_PERIOD; the 2/3 ratio
 -- holds for any input that keeps the VCO in range.
 --
@@ -29,6 +34,7 @@ entity clk_dot_mmcm is
   port (
     clk24_i  : in  std_logic;  -- DC011 master clock (PLL "24.07 MHz" output)
     reset_i  : in  std_logic;  -- active high, e.g. not PLL locked
+    clk24_o  : out std_logic;  -- = clk24_i frequency, phase-aligned with clk16_o/48/97
     clk16_o  : out std_logic;  -- 2/3 of clk24_i: 80-column dot clock
     clk48_o  : out std_logic;  -- 2 x clk24_i: scan doubler sample clock
     clk97_o  : out std_logic;  -- 4 x clk24_i: scan doubler VGA pixel clock
@@ -51,6 +57,7 @@ architecture rtl of clk_dot_mmcm is
       CLKOUT0_USE_FINE_PS  : boolean := FALSE;
       CLKOUT1_DIVIDE       : integer := 1;
       CLKOUT2_DIVIDE       : integer := 1;
+      CLKOUT3_DIVIDE       : integer := 1;
       COMPENSATION         : string  := "ZHOLD";
       DIVCLK_DIVIDE        : integer := 1;
       REF_JITTER1          : real    := 0.010;
@@ -104,6 +111,7 @@ architecture rtl of clk_dot_mmcm is
   signal clk16_unbuffered      : std_logic;
   signal clk48_unbuffered      : std_logic;
   signal clk97_unbuffered      : std_logic;
+  signal clk24_unbuffered      : std_logic;
 begin
   mmcm_inst : MMCME2_ADV
     generic map (
@@ -117,6 +125,7 @@ begin
       CLKOUT0_DUTY_CYCLE => 0.500,
       CLKOUT1_DIVIDE   => 18,       -- 48.4848 MHz = 2 x input (scan doubler)
       CLKOUT2_DIVIDE   => 9,        -- 96.9697 MHz = 4 x input (scan doubler)
+      CLKOUT3_DIVIDE   => 36,       -- 24.2424 MHz = input, for DC011 and the CPU
       COMPENSATION     => "ZHOLD",
       STARTUP_WAIT     => FALSE
     )
@@ -133,7 +142,7 @@ begin
       CLKOUT1B     => open,
       CLKOUT2      => clk97_unbuffered,
       CLKOUT2B     => open,
-      CLKOUT3      => open,
+      CLKOUT3      => clk24_unbuffered,
       CLKOUT3B     => open,
       CLKOUT4      => open,
       CLKOUT5      => open,
@@ -161,4 +170,5 @@ begin
   bufg_16 : BUFG port map (I => clk16_unbuffered, O => clk16_o);
   bufg_48 : BUFG port map (I => clk48_unbuffered, O => clk48_o);
   bufg_97 : BUFG port map (I => clk97_unbuffered, O => clk97_o);
+  bufg_24 : BUFG port map (I => clk24_unbuffered, O => clk24_o);
 end architecture;
