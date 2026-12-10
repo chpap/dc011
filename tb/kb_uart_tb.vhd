@@ -45,7 +45,8 @@ begin
    kbd_clk <= not kbd_clk after KBD_PERIOD / 2 when not done;
 
    dut: entity work.kb_uart
-      generic map (btn_debounce_cycles => DEBOUNCE, btn_min_hold_cycles => MIN_HOLD)
+      generic map (btn_debounce_cycles => DEBOUNCE, btn_min_hold_cycles => MIN_HOLD,
+                   btn_first_key => "0000000")
       port map (
          clk_i => clk, RX_KBD_o => rx_kbd, TX_KBD_i => tx_kbd,
          KBD_CLK_i => kbd_clk, btn1_i => btn,
