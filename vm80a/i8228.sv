@@ -29,7 +29,7 @@
 // HLDA) blocks the write strobes.
 // ============================================================================
 module i8228 #(
-    parameter D_DELAY = 2   // clk_i cycles of delay on read data to the CPU
+    parameter D_DELAY = 5   // clk_i cycles of delay on read data to the CPU
 )(
     input           clk_i,
     input           dbin_i,
