@@ -62,13 +62,14 @@ architecture Behavioral of i8251A is
     signal rxc_falling  : STD_LOGIC := '0';
 
     -- Transmitter State Variables
-    type tx_state_type is (TX_IDLE, TX_START, TX_DATA, TX_PARITY, TX_STOP);
+    type tx_state_type is (TX_IDLE, TX_DATA, TX_PARITY, TX_STOP);
     signal tx_state     : tx_state_type := TX_IDLE;
     signal tx_sr        : STD_LOGIC_VECTOR(7 downto 0) := (others => '1');
     signal tx_bit_cnt   : integer range 0 to 7 := 0;
     signal tx_parity_bit: STD_LOGIC := '0';
     signal tx_tick_cnt  : integer range 0 to 127 := 0;
     signal tx_out       : STD_LOGIC := '1';
+    signal tx_load_p    : STD_LOGIC := '0';  -- transmitter took tx_data_reg
 
     -- Receiver State Variables
     type rx_state_type is (RX_IDLE, RX_START, RX_DATA, RX_PARITY, RX_STOP);
@@ -125,6 +126,13 @@ begin
             tx_data_reg  <= (others => '0');
             data_to_cpu  <= (others => '0');
         elsif rising_edge(clk_i) then
+            -- The transmitter has taken the buffered byte: the buffer is
+            -- free. This comes before the CPU write below, so a write in
+            -- the same clock still marks the buffer full.
+            if tx_load_p = '1' then
+                flag_txrdy <= '1';
+            end if;
+
             if n_cs_i = '0' and rd_n_i = '0' then
                 if c_d_i = '1' then
                     data_to_cpu(0) <= flag_txrdy and (not n_cts_i);
@@ -160,10 +168,7 @@ begin
                     flag_txrdy  <= '0';
                 end if;
             end if;
-            
-            if tx_state = TX_START then
-                flag_txrdy <= '1';
-            end if;
+
 
             -- Receiver events. Placed last so that a character arriving in
             -- the same cycle as a data read still sets RxRDY.
@@ -208,7 +213,10 @@ begin
     -- Each state is one step. A step happens on a TxC falling edge once
     -- tx_tick_cnt has run down, so a bit lasts 1, 16 or 64 TxC periods as the
     -- mode register's baud factor asks. The stop bit lasts 1, 1.5 or 2 bit
-    -- times (1.5 is rounded up to 2 in x1 mode).
+    -- times (1.5 is rounded up to 2 in x1 mode). The start bit goes out on
+    -- the same edge that takes the byte from the buffer, so with the buffer
+    -- kept full characters follow each other with no gap, and CTS must be
+    -- low for a character to start, as on the 8251A.
     -------------------------------------------------------------------------
     process(clk_i, reset_i)
         variable max_bits  : integer;
@@ -221,6 +229,8 @@ begin
             tx_tick_cnt  <= 0;
             flag_txempty <= '1';
         elsif rising_edge(clk_i) then
+            tx_load_p <= '0';
+
             case char_len is
                 when "00"   => max_bits := 4; -- 5 Bits
                 when "01"   => max_bits := 5; -- 6 Bits
@@ -251,21 +261,20 @@ begin
                 else
                     case tx_state is
                         when TX_IDLE =>
-                            tx_out <= '1';
-                            if flag_txrdy = '0' and command_reg(0) = '1' then
-                                tx_sr        <= tx_data_reg;
-                                flag_txempty <= '0';
-                                tx_state     <= TX_START;
+                            if flag_txrdy = '0' and command_reg(0) = '1' and n_cts_i = '0' then
+                                -- take the byte and send the start bit
+                                tx_sr         <= tx_data_reg;
+                                tx_load_p     <= '1';
+                                flag_txempty  <= '0';
+                                tx_out        <= '0';
+                                tx_bit_cnt    <= 0;
+                                tx_parity_bit <= parity_odd;
+                                tx_tick_cnt   <= bit_ticks - 1;
+                                tx_state      <= TX_DATA;
                             else
+                                tx_out       <= '1';
                                 flag_txempty <= '1';
                             end if;
-
-                        when TX_START =>
-                            tx_out        <= '0';
-                            tx_bit_cnt    <= 0;
-                            tx_parity_bit <= parity_odd;
-                            tx_tick_cnt   <= bit_ticks - 1;
-                            tx_state      <= TX_DATA;
 
                         when TX_DATA =>
                             tx_out        <= tx_sr(0);
