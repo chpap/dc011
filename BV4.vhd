@@ -113,6 +113,7 @@ architecture rtl of BV4 is
      signal V1,V2: std_ulogic;
      signal DW: std_ulogic;
      signal DA: std_ulogic_vector(4 downto 0) := (others => '0');
+     signal da_wr_d: std_ulogic := '1';
      signal DA_CONV: std_ulogic_vector(9 downto 0) := (others => '0');
      signal VIDOUT: std_ulogic_vector(7 downto 0) := (others => '0');
      component AD_LUT_32x10 is
@@ -147,6 +148,7 @@ begin
     );
     
   DC012_INT: dc012 port map(
+     clk_i => clk_i,
      dot_clock_i => BV4_DOT_CLK_H_o,
      n_rst_i => '1',
      data_i =>  DO_0_i(3 downto 0),
@@ -180,11 +182,16 @@ begin
     BV4_VERT_FREQ_INT_L_o <= not BV4_VERT_FREQ_INT_H;
     DW <= BV5_DW_L_i nand BV5_DH_L_i;
     -- D/A Latch
-    DA_LATCH_PROC: process(BV2_DA_WR_L_i)
+    -- Taken on clk_i at the end of the DA WR strobe (was clocked by the
+    -- decoded strobe itself; DO is held after the strobe by the 8228).
+    DA_LATCH_PROC: process(clk_i)
     begin
-      if rising_edge(BV2_DA_WR_L_i) then
-	BV4_INIT_H_o <= DO_0_i(5);
-	DA <= DO_0_i(4 downto 0);
+      if rising_edge(clk_i) then
+        da_wr_d <= BV2_DA_WR_L_i;
+        if da_wr_d = '0' and BV2_DA_WR_L_i = '1' then
+	  BV4_INIT_H_o <= DO_0_i(5);
+	  DA <= DO_0_i(4 downto 0);
+        end if;
       end if;
     end process DA_LATCH_PROC;
     -- Video

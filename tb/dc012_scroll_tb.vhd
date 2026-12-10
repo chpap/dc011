@@ -66,7 +66,7 @@ begin
     LBA_o => LBA, dot_clock_o => dot, char_clk_o => cclk, n_write_lb_o => nwlb, vsr_ld_o => vsr,
     n_addr_ld_o => nald, n_hdrive_o => nhd, hblank_o => hbl, vrst_o => vrst, vdrive_o => vdr,
     n_vblank_o => nvbl, comp_sync_o => csync, addr_count_o => acnt);
-  u12: dc012 port map (dot_clock_i => dot, n_rst_i => '1', data_i => d(3 downto 0),
+  u12: dc012 port map (clk_i => clk100, dot_clock_i => dot, n_rst_i => '1', data_i => d(3 downto 0),
     n_vid_w2_i => n_vid_w2, vrst_i => vrst, vf_intr_o => vfi, revvid_i => rv, n_d_h_i => '1',
     n_d_w_i => '1', n_addr_ld_i => nald, hold_req_o => hold_req, char_clk_i => cclk,
     hblank_i => hbl, scan_cnt_o => sc, vid1out_o => v1, vid2out_o => v2, n_term_i => n_term,

@@ -45,6 +45,7 @@ architecture behaviour of dc011 is
   signal write_lb: std_ulogic;
   signal addr_ld: std_ulogic;
   signal clk_in: std_ulogic;
+  signal n_vid_wr_d: std_ulogic := '1';
   signal hold_req: std_ulogic := '0';
   signal hblank : std_ulogic := '0';
 
@@ -221,9 +222,14 @@ begin
        Q => addr_ld,
        n_Q => n_addr_ld_o
       );
-  mode_decode: process (n_vid_wr_i) is
+  -- Mode register write. Clocked on clk_i at the start of the VID WR
+  -- strobe (it used to be clocked by the strobe itself, a decoded signal
+  -- that becomes an untimed clock net in the FPGA).
+  mode_decode: process (clk_i) is
   begin
-     if falling_edge(n_vid_wr_i) then
+     if rising_edge(clk_i) then
+      n_vid_wr_d <= n_vid_wr_i;
+      if n_vid_wr_d = '1' and n_vid_wr_i = '0' then
        if d0_i = '0' and d1_i = '0'  then
           report "Set 80 column mode interlaced";
           mode80 <= '1';
@@ -241,6 +247,7 @@ begin
           hertz60 <= '0';
           interlaced <= '0';
        end if;
+      end if;
      end if;
   end process mode_decode;
   reset_count <= not n_vid_wr_i;

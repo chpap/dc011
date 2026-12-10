@@ -348,6 +348,7 @@ package dc0112_pkg is
   end component;
   component dc012 is
     port (
+     clk_i: in std_ulogic;
      dot_clock_i: in std_ulogic;
      n_rst_i:  in  std_ulogic;
      data_i:  in  std_ulogic_vector(3 downto 0);

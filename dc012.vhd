@@ -9,6 +9,7 @@ use work.dc0112_pkg.all;
 
 entity dc012 is
 port (
+   clk_i: in std_ulogic;        -- CPU bus clock (100 MHz): VID W2 register writes
    dot_clock_i: in std_ulogic;
    n_rst_i:  in  std_ulogic;
    data_i:  in  std_ulogic_vector(3 downto 0);
@@ -84,6 +85,7 @@ architecture behaviour of dc012 is
    signal blink_ff: std_ulogic := '0';
    signal reverse_field_ff: std_ulogic := '0';
    signal vfreq_intr_ff: std_ulogic := '0';
+   signal n_vid_w2_d: std_ulogic := '1';
    signal intr_clear: std_ulogic := '0';
    signal hblank_ff: std_ulogic := '0';
    signal hblank_dc12: std_ulogic := '0';
@@ -210,7 +212,11 @@ begin
       end if;
   end process scan_counter_proc;
 --  -- COMMAND DECOdER
-  command_decode: process (n_vid_w2_i,vrst_i,data_i) is
+  -- Command register writes are taken on clk_i at the start of the VID W2
+  -- strobe (the strobe used to be the clock: a decoded signal, so an untimed
+  -- clock net in the FPGA). VERT RESET still presets the interrupt
+  -- flip-flop asynchronously.
+  command_decode: process (clk_i,vrst_i) is
     variable TMP_scroll_latch_L, TMP_scroll_latch_H : std_ulogic_vector(1 downto 0) := (others => '0');
     variable TMP_blink_ff, TMP_vfreq_intr_ff, TMP_reverse_field_ff : std_ulogic := '0';
     variable TMP_basic_attribute : basic_attr_type := ATTR_NONE;
@@ -222,7 +228,9 @@ begin
        TMP_reverse_field_ff := TMP_reverse_field_ff;
        TMP_basic_attribute := TMP_basic_attribute;
 
-    if falling_edge(n_vid_w2_i) then
+    if rising_edge(clk_i) then
+     n_vid_w2_d <= n_vid_w2_i;
+     if n_vid_w2_d = '1' and n_vid_w2_i = '0' then
       case data_i is
         when "0000" => TMP_scroll_latch_L := "00";
         when "0001" => TMP_scroll_latch_L := "01";
@@ -240,6 +248,7 @@ begin
         when "1101" => TMP_basic_attribute := ATTR_REVERSE_VIDEO; TMP_blink_ff := '0';
         when others => TMP_blink_ff := '0';
       end case;
+     end if;
     end if;
     if vrst_i = '1' then
        TMP_vfreq_intr_ff := '1';

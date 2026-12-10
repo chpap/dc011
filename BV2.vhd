@@ -37,7 +37,7 @@ end BV2;
 architecture rtl of BV2 is
 	signal iomux_in: std_ulogic_vector(3 downto 0);
 	signal iomux_out: std_ulogic_vector(7 downto 0);
-	signal nvr_latch: std_logic_vector(5 downto 0);
+	signal nvr_latch: std_logic_vector(5 downto 0) := (others => '0');
 	signal n_mem_dec_en: std_ulogic;
 	signal rom_select: std_ulogic;
 	signal memmux_out: std_ulogic_vector(7 downto 0);
@@ -48,6 +48,7 @@ architecture rtl of BV2 is
 	signal wren: std_ulogic_vector(2 downto 0):=(others => '0');
 	signal D_ROM: std_ulogic_vector(7 downto 0);
         signal BV2_NVR_WR_L: std_ulogic;
+        signal nvr_wr_d: std_ulogic := '1';
         signal nvr_din, nvr_dout: std_logic;
         signal wren_null: std_ulogic := 'Z';
 begin
@@ -73,21 +74,21 @@ begin
 -------------------------- 
 ----NVR LATCH ------------
 
-  nvr_latch_proc: process (BV2_NVR_WR_L,BV6_RESET_L_i) is
-    variable nvr_latch_next: std_ulogic_vector(5 downto 0) := (others => '0');
+  -- Loaded on clk_i at the end of the NVR WR strobe (it used to be clocked
+  -- by the decoded strobe itself, an untimed clock net in the FPGA where a
+  -- glitch writes garbage into the ER1400 command lines). Cleared by RESET.
+  nvr_latch_proc: process (clk_i,BV6_RESET_L_i) is
     begin
-      if rising_edge(BV2_NVR_WR_L) then 
-         if BV6_RESET_L_i = '1' then
-             nvr_latch_next := DO_0_i(5 downto 0);
-          else
-             nvr_latch_next := (others => '0');
-          end if;
-      end if;
       if BV6_RESET_L_i = '0' then
-             nvr_latch_next := (others => '0');
+         nvr_latch <= (others => '0');
+         nvr_wr_d  <= '1';
+      elsif rising_edge(clk_i) then
+         nvr_wr_d <= BV2_NVR_WR_L;
+         if nvr_wr_d = '0' and BV2_NVR_WR_L = '1' then
+            nvr_latch <= std_logic_vector(DO_0_i(5 downto 0));
+         end if;
       end if;
-      nvr_latch <= std_logic_vector(nvr_latch_next);
-    end process nvr_latch_proc; 
+    end process nvr_latch_proc;
   BV2_n_SPDS_o <= nvr_latch(5);
 
   -- NVR data line (BV2 sheet, E29/E48; polarity as in MAME's vt100.cpp,
