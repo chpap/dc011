@@ -39,7 +39,8 @@ ARCHITECTURE logic OF ps2_keyboard IS
   SIGNAL sync_ffs     : STD_LOGIC_VECTOR(1 DOWNTO 0);       --synchronizer flip-flops for PS/2 signals
   SIGNAL ps2_clk_int  : STD_LOGIC;                          --debounced clock signal from PS/2 keyboard
   SIGNAL ps2_data_int : STD_LOGIC;                          --debounced data signal from PS/2 keyboard
-  SIGNAL ps2_word     : STD_LOGIC_VECTOR(10 DOWNTO 0);      --stores the ps2 data word
+  SIGNAL ps2_clk_int_d: STD_LOGIC := '1';                   --ps2_clk_int one clk earlier
+  SIGNAL ps2_word     : STD_LOGIC_VECTOR(10 DOWNTO 0) := (OTHERS => '0');      --stores the ps2 data word
   SIGNAL error        : STD_LOGIC;                          --validate parity, start, and stop bits
   SIGNAL count_idle   : INTEGER RANGE 0 TO clk_freq/18_000; --counter to determine PS/2 is idle
   
@@ -72,10 +73,16 @@ BEGIN
     PORT MAP(clk => clk, button => sync_ffs(1), result => ps2_data_int);
 
   --input PS2 data
-  PROCESS(ps2_clk_int)
+  --(dc011 change: the original clocked ps2_word with the falling edge of
+  --ps2_clk_int, which made a logic signal into an unconstrained FPGA clock.
+  --The falling edge is now detected on the system clock instead.)
+  PROCESS(clk)
   BEGIN
-    IF(ps2_clk_int'EVENT AND ps2_clk_int = '0') THEN    --falling edge of PS2 clock
-      ps2_word <= ps2_data_int & ps2_word(10 DOWNTO 1);   --shift in PS2 data bit
+    IF(clk'EVENT AND clk = '1') THEN
+      ps2_clk_int_d <= ps2_clk_int;
+      IF(ps2_clk_int_d = '1' AND ps2_clk_int = '0') THEN  --falling edge of PS2 clock
+        ps2_word <= ps2_data_int & ps2_word(10 DOWNTO 1);   --shift in PS2 data bit
+      END IF;
     END IF;
   END PROCESS;
     

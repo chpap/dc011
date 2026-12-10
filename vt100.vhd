@@ -74,6 +74,10 @@ architecture rtl of vt100 is
   signal BV3_REC_FLAG_H: std_ulogic := '0';
   signal BV3_OPTION_PRESENT_H: std_ulogic := '0';
   signal BV3_DB: std_ulogic_vector(7 downto 0);
+  -- Bring-up switches (off = normal), two flops from the pins:
+  --   sw(14) on: the 8251 receiver does not interrupt the CPU (RxRDY masked)
+  --   sw(13) on: PS/2 keys do not reach the VT100 key matrix (BTNU still does)
+  signal sw_s1, dbg_sw: std_ulogic_vector(15 downto 0) := (others => '0');
   signal BV3_DB_EN_L: std_ulogic;
   signal BV4_T_HOLD_REQ_H: std_ulogic;
   signal BV4_HS_CLK_H: std_ulogic;
@@ -252,7 +256,7 @@ begin
       BV6_IO_RD_L_o => BV6_IO_RD_L,
       BV6_IO_WR_L_o => BV6_IO_WR_L,
       BV3_XMIT_FLAG_H_i => BV3_XMIT_FLAG_H,
-      BV3_REC_FLAG_H_i => BV3_REC_FLAG_H,
+      BV3_REC_FLAG_H_i => BV3_REC_FLAG_H and not dbg_sw(14),
       BV3_DB_i => BV3_DB,
       BV3_DB_EN_L_i => BV3_DB_EN_L,
       BV2_KBD_WR_L_i => BV2_KBD_WR_L,
@@ -267,6 +271,7 @@ begin
       BV1_ADVANCED_VIDEO_L_i => BV1_ADVANCED_VIDEO_L,
       BV4_VERT_FREQ_INT_L_i => BV4_VERT_FREQ_INT_L,
       BV6_F2_TTL_o => BV6_F2_TTL,
+      ps2_en_i => not dbg_sw(13),
       ps2_clk => ps2_clk,
       ps2_data => ps2_data,
       kbd_leds_o => kbd_leds_o,
@@ -324,6 +329,13 @@ begin
    hsync_o <= not BV4_HORIZ_DRIVE_L;
    vsync_o <= not BV4_VERT_DRIVE_L;
    rxd0 <= rxd0_i;
+   sw_sync_proc: process(clk100_i)
+   begin
+     if rising_edge(clk100_i) then
+       sw_s1  <= sw_i;
+       dbg_sw <= sw_s1;
+     end if;
+   end process;
    txd0_o <= txd0;
    dot_clock_o <= BV4_DOT_CLK_H;
    --dot_clock_o <= BV4_HORIZ_DRIVE_L;

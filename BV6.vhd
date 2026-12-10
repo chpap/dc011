@@ -35,6 +35,7 @@ entity BV6 is
       BV1_ADVANCED_VIDEO_L_i: in std_ulogic;
       BV4_VERT_FREQ_INT_L_i : in std_ulogic;
       BV6_F2_TTL_o : out std_ulogic;
+      ps2_en_i  : in std_ulogic := '1';
       ps2_clk	: inout std_ulogic;
       ps2_data  : inout std_ulogic;
       kbd_LEDs_o : out std_ulogic_vector(5 downto 0);
@@ -147,6 +148,7 @@ begin
      KBD_CLK_i => LBA_i(4), -- DEBUG
      LEDs => kbd_LEDs_o,
      btn1_i => btn1_i,
+     ps2_en_i => ps2_en_i,
      ps2_clk => ps2_clk,
      ps2_data => ps2_data,
      DEBUG => debug_kb);
@@ -155,20 +157,30 @@ begin
    BV6_MEM_RD_L_o <= BV6_MEM_RD_L and not BV4_DMA_ENA_H_i;
    --- FLAG BUFFER
    ---------------------
-   FLAG_BUF_PROC: process(BV2_FLAG_RD_L_i)
+   -- The flag buffer (and the interrupt vector below) used to be clocked by
+   -- the falling edge of the read strobe. Those strobes are decoded logic,
+   -- not clocks: in the FPGA they become unconstrained clock nets, and the
+   -- 8251 TxRDY / RxRDY they capture come from clk_i. Now the buffer follows
+   -- its inputs on clk_i while the strobe is high and holds while it is low,
+   -- which gives the CPU the same value without a derived clock.
+   FLAG_BUF_PROC: process(clk_i)
    begin
-     if falling_edge(BV2_FLAG_RD_L_i) then
-       D_FLAG_BUF <= flag_buffer;
+     if rising_edge(clk_i) then
+       if BV2_FLAG_RD_L_i = '1' then
+         D_FLAG_BUF <= flag_buffer;
+       end if;
      end if;
    end process FLAG_BUF_PROC;
    flag_buffer <= BV6_KBD_TBMT_H & LBA_i(7) & BV2_NVR_DATA_H_i & BV4_EVEN_FIELD_L_i & BV3_OPTION_PRESENT_H_i & BV1_GRAPHICS_FLAG_L &  BV1_ADVANCED_VIDEO_L_i & BV3_XMIT_FLAG_H_i;
 
    --- INTR BUFFER
    ---------------------
-   INTR_BUF_PROC: process(BV6_INTA_L_o)
+   INTR_BUF_PROC: process(clk_i)
    begin
-     if falling_edge(BV6_INTA_L_o)  then
-       D_INT_VEC_BUF <= intr_buffer;
+     if rising_edge(clk_i) then
+       if BV6_INTA_L_o = '1' then
+         D_INT_VEC_BUF <= intr_buffer;
+       end if;
      end if;
    end process INTR_BUF_PROC;
    -- Only the 8251's RxRDY (REC FLAG) interrupts. TxRDY (XMIT FLAG) is high

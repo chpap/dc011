@@ -10,12 +10,14 @@ entity kb_uart is
       clk_freq                  : INTEGER := 100_000_000; --system clock frequency in Hz
       ps2_debounce_counter_size : INTEGER := 9;          --set such that 2^size/clk_freq = 5us (size = 8 for 50MHz)
       btn_debounce_cycles       : POSITIVE := 1_000_000;  -- test button debounce (10 ms at 100 MHz)
-      btn_min_hold_cycles       : NATURAL := 10_000_000); -- shortest key-down time per press (100 ms at 100 MHz)
+      btn_min_hold_cycles       : NATURAL := 10_000_000;  -- shortest key-down time per press (100 ms at 100 MHz)
+      btn_first_key             : std_ulogic_vector(6 downto 0) := "1111010"); -- key the first press types (7A, one before SET-UP)
    port( clk_i : in std_ulogic;
       RX_KBD_o: out std_ulogic;
       TX_KBD_i: in std_ulogic;
       KBD_CLK_i: in std_ulogic;
       btn1_i: in std_ulogic;
+      ps2_en_i: in std_ulogic := '1';  -- '0': PS/2 keys do not reach the key matrix
       ps2_clk	: inout std_ulogic;
       ps2_data  : inout std_ulogic;
       LEDs : out std_ulogic_vector(5 downto 0);
@@ -54,7 +56,7 @@ architecture rtl of kb_uart is
     signal btn_db       : std_ulogic := '0';
     signal btn_db_cnt   : natural range 0 to btn_debounce_cycles - 1 := 0;
     signal btn_hold_cnt : natural range 0 to btn_min_hold_cycles := 0;
-    signal btn_next     : std_ulogic_vector(6 downto 0) := "1111010";
+    signal btn_next     : std_ulogic_vector(6 downto 0) := btn_first_key;
     signal btn_key      : std_ulogic_vector(6 downto 0) := (others => '0');
     signal btn_key_down : std_ulogic := '0';
  
@@ -274,9 +276,9 @@ begin
     -- Key Down: the switch matrix. Address 0x7F is hard-wired down (end of
     -- scan); keys held on the PS/2 keyboard and the test button (address
     -- btn_key) close the switch at their address. Both work at once.
-    match_proc: process(counter,ps2_key_down,btn_key,btn_key_down)
+    match_proc: process(counter,ps2_key_down,ps2_en_i,btn_key,btn_key_down)
 	begin
-      if ps2_key_down = '1'
+      if (ps2_key_down = '1' and ps2_en_i = '1')
          or (btn_key_down = '1' and counter(7 downto 1) = btn_key)
          or (counter(7 downto 1) = x"7F") then
 	        n_counter_match <= '0';

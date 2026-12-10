@@ -101,8 +101,12 @@ architecture rtl of BV3 is
    -- RXD comes straight from a pin, asynchronous to clk_i: two flops before
    -- the 8251 receiver, which tests it in several places.
    signal rxd_sync    : std_ulogic_vector(1 downto 0) := (others => '1');
+   -- RESET comes from the 8224 model, which runs on clk24: two flops so the
+   -- 8251 leaves reset on a clk_i edge (it is an asynchronous reset there).
+   signal reset_sync  : std_ulogic_vector(1 downto 0) := (others => '1');
    attribute ASYNC_REG : string;
    attribute ASYNC_REG of rxd_sync : signal is "TRUE";
+   attribute ASYNC_REG of reset_sync : signal is "TRUE";
 
    signal xmit_data   : std_ulogic;
    signal n_request_to_send: std_ulogic;
@@ -159,6 +163,7 @@ begin
    begin
       if rising_edge(clk_i) then
          rxd_sync <= rxd_sync(0) & RXD_i;
+         reset_sync <= reset_sync(0) & BV6_RESET_H_i;
       end if;
    end process rxd_sync_proc;
 
@@ -187,7 +192,7 @@ begin
    -------------------------------------------------------------------------
    I8251A_INST: i8251A port map(
         clk_i => clk_i,
-        reset_i => BV6_RESET_H_i,
+        reset_i => reset_sync(1),
         D_i => std_logic_vector(wr_data),
         D_o => usart_d_o,
         n_cs_i => usart_cs_n,  -- ports 00h/01h: selected when A1 = 0

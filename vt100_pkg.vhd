@@ -98,6 +98,7 @@ impure function init_fontrom_hex(romfilename : in string) return fontrom_type;
       TX_KBD_i: in std_ulogic;
       KBD_CLK_i: in std_ulogic;
       btn1_i: in std_ulogic;
+      ps2_en_i: in std_ulogic := '1';  -- '0': PS/2 keys do not reach the key matrix
       ps2_clk	: inout std_ulogic;
       ps2_data  : inout std_ulogic;
       LEDs : out std_ulogic_vector(5 downto 0);
@@ -265,6 +266,7 @@ impure function init_fontrom_hex(romfilename : in string) return fontrom_type;
       BV6_F2_TTL_o : out std_ulogic;
       kbd_LEDs_o : out std_ulogic_vector(5 downto 0);
       btn1_i: in std_ulogic;
+      ps2_en_i  : in std_ulogic := '1';
       ps2_clk	: inout std_ulogic;
       ps2_data  : inout std_ulogic;
       DEBUG: out std_ulogic_vector(31 downto 0));
