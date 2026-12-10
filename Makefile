@@ -409,3 +409,28 @@ tools/gvi: tools/gvi.cpp
 .gvi/plle2_adv/plle2_adv_wrapper.vhd: tools/gvi $(PLLE2_FILES)
 	#./tools/gvi -vv $(VERILATOR_VERSION) -v $(PLLE2_FILES) -t PLLE2_ADV -o --no-timing  # -Gportsize=$(PORTSIZE) # use general option forwarding to set portsize
 	./tools/gvi -vv $(VERILATOR_VERSION) -v $(PLLE2_FILES) -t PLLE2_ADV_WRAPPER -o --timing -c CLKIN1  # -Gportsize=$(PORTSIZE) # use general option forwarding to set portsize
+
+# 8251 comparison: i8251a.vhd (IMPL=0) and the MiSTer i8251_async core behind
+# the same ports (IMPL=1) through the same checks (tb/i8251_compare_tb.vhd).
+# IMPL=2 runs tb/ref/usart_8251_async_v1.vhd too when that file is present.
+I8251_CMP_SRC = i8251a.vhd i8251_async.vhd i8251a_mister.vhd
+I8251_CMP_IMPL = 0 1
+ifneq ($(wildcard tb/ref/usart_8251_async_v1.vhd),)
+I8251_CMP_SRC += tb/ref/usart_8251_async_v1.vhd
+I8251_CMP_IMPL += 2
+else
+I8251_CMP_SRC += tb/usart_8251_async_v1_stub.vhd
+endif
+i8251_compare:
+	$(GHDL_CMD) -a $(GHDL_FLAGS) $(I8251_CMP_SRC) tb/i8251_compare_tb.vhd
+	for i in $(I8251_CMP_IMPL); do \
+	  $(GHDL_CMD) --elab-run $(GHDL_FLAGS) tb_i8251_compare -gIMPL=$$i --stop-time=300ms | grep -E "CHECK|SUMMARY"; \
+	done
+
+# BV3 test with the MiSTer core in place of i8251a.vhd (BV3.vhd unchanged:
+# a copy with the instance pointed at i8251A_mister is analysed instead).
+bv3_mister:
+	@mkdir -p $(WAVES_DIR)/bv3_mister
+	sed 's/I8251A_INST: i8251A port map(/I8251A_INST: entity work.i8251A_mister port map(/' BV3.vhd > $(WAVES_DIR)/bv3_mister/BV3.vhd
+	$(GHDL_CMD) -a $(GHDL_FLAGS) dc0112_pkg.vhd utils_pkg.vhd vt100_pkg.vhd i8251_async.vhd i8251a_mister.vhd $(WAVES_DIR)/bv3_mister/BV3.vhd tb/bv3_tb.vhd
+	$(GHDL_CMD) --elab-run $(GHDL_FLAGS) tb_bv3
