@@ -98,6 +98,11 @@ architecture rtl of BV3 is
    signal usart_d_o   : std_logic_vector(7 downto 0);
    signal usart_rd    : std_ulogic;
    signal modem_buf   : std_ulogic_vector(7 downto 0);
+   -- RXD comes straight from a pin, asynchronous to clk_i: two flops before
+   -- the 8251 receiver, which tests it in several places.
+   signal rxd_sync    : std_ulogic_vector(1 downto 0) := (others => '1');
+   attribute ASYNC_REG : string;
+   attribute ASYNC_REG of rxd_sync : signal is "TRUE";
 
    signal xmit_data   : std_ulogic;
    signal n_request_to_send: std_ulogic;
@@ -150,6 +155,13 @@ begin
       end if;
    end process brg_proc;
 
+   rxd_sync_proc: process(clk_i)
+   begin
+      if rising_edge(clk_i) then
+         rxd_sync <= rxd_sync(0) & RXD_i;
+      end if;
+   end process rxd_sync_proc;
+
    -------------------------------------------------------------------------
    -- CPU write strobe -> one-clock write pulse at the end of the strobe
    -------------------------------------------------------------------------
@@ -188,7 +200,7 @@ begin
         txrdy_o => txrdy,
         txempty_o => open,
         -- Serial Receiver Signals
-        rxd_i => RXD_i,
+        rxd_i => rxd_sync(1),
         rxc_n_i => rx_clk,
         rxrdy_o => rxrdy,
         -- Modem Control Signals
