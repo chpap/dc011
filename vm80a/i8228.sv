@@ -29,7 +29,7 @@
 // HLDA) blocks the write strobes.
 // ============================================================================
 module i8228 #(
-    parameter D_DELAY = 5   // clk_i cycles of delay on read data to the CPU
+    parameter D_DELAY = 5   // clk_i cycles of delay on write data and MEMW/IOW
 )(
     input           clk_i,
     input           dbin_i,
@@ -106,10 +106,6 @@ module i8228 #(
     assign n_ior_o  = ~(status[6] & rd_en);
     assign n_inta_o = ~(status[0] & rd_en);
 
-    // Read data to the CPU goes through D_DELAY clk_i registers (as in
-    // d1a3b23). This takes the address -> decode -> memory/IO mux path out
-    // of the CPU's single-cycle timing; DBIN lasts tens of clocks, so the
-    // CPU still samples settled data.
     assign d_o = hlda_i ? db_held : db_i;
 
 endmodule
