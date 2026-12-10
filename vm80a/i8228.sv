@@ -41,11 +41,11 @@ module i8228 #(
     input [7:0]     d_i,  // from the 8080 (status, then write data)
     output [7:0]    d_o,  // to the 8080
     input [7:0]     db_i, // from the system bus
-    output reg [7:0] db_o = 8'h00, // to the system bus
+    output [7:0]    db_o, // to the system bus
     output          n_memr_o,
-    output reg      n_memw_o = 1'b1,
+    output          n_memw_o,
     output          n_ior_o,
-    output reg      n_iow_o  = 1'b1,
+    output          n_iow_o,
     output          n_inta_o);
 
     reg [7:0] status_cap = 8'h00;
@@ -55,6 +55,14 @@ module i8228 #(
     reg       dbin_qq    = 1'b0;
     reg       wr_q       = 1'b0;
     reg [7:0] db_held    = 8'h00;
+    reg [7:0] db_q [0:D_DELAY];
+    reg [D_DELAY:0] memw_q = {(D_DELAY+1){1'b1}};
+    reg [D_DELAY:0] iow_q  = {(D_DELAY+1){1'b1}};
+    integer k;
+    initial for (k = 0; k <= D_DELAY; k = k + 1) db_q[k] = 8'h00;
+    assign db_o     = db_q[D_DELAY];
+    assign n_memw_o = memw_q[D_DELAY];
+    assign n_iow_o  = iow_q[D_DELAY];
 
     wire wr_act = ~n_wr_i & ~n_busen_i;
 
@@ -69,12 +77,20 @@ module i8228 #(
         dbin_q  <= dbin_i;
         dbin_qq <= dbin_q;
 
-        // write data, then write strobes one clock later
+        // write data, then write strobes one clock later. Both go through
+        // D_DELAY more clk_i registers (as in d1a3b23), so the data still
+        // leads the strobe by one clock and stays held after it.
         if (wr_act)
-            db_o <= d_i;
+            db_q[0] <= d_i;
+        for (k = 1; k <= D_DELAY; k = k + 1)
+            db_q[k] <= db_q[k-1];
         wr_q     <= wr_act;
-        n_memw_o <= ~(wr_act & wr_q & ~status[1] & ~status[4]);
-        n_iow_o  <= ~(wr_act & wr_q & ~status[1] &  status[4]);
+        memw_q[0] <= ~(wr_act & wr_q & ~status[1] & ~status[4]);
+        iow_q[0]  <= ~(wr_act & wr_q & ~status[1] &  status[4]);
+        for (k = 1; k <= D_DELAY; k = k + 1) begin
+            memw_q[k] <= memw_q[k-1];
+            iow_q[k]  <= iow_q[k-1];
+        end
 
         // read bus as seen by the CPU while HOLD is acknowledged
         if (~hlda_i)
@@ -95,7 +111,6 @@ module i8228 #(
     // of the CPU's single-cycle timing; DBIN lasts tens of clocks, so the
     // CPU still samples settled data.
     reg [7:0] d_pipe [0:D_DELAY-1];
-    integer k;
     always @(posedge clk_i) begin
         d_pipe[0] <= hlda_i ? db_held : db_i;
         for (k = 1; k < D_DELAY; k = k + 1)
