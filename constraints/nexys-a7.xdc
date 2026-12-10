@@ -105,7 +105,8 @@ create_clock -period 10.000 -name sys_clk -waveform {0.000 5.000} -add [get_port
 
 ##Pmod Headers
 ##Pmod Header JA
-set_property -dict {PACKAGE_PIN C17 IOSTANDARD LVCMOS33} [get_ports rxd0]
+set_property -dict {PACKAGE_PIN C17 IOSTANDARD LVCMOS33 PULLUP true} [get_ports rxd0]
+# PULLUP: rxd0 idles high (mark) when nothing is plugged into Pmod JA, so the 8251 does not receive noise.
 set_property -dict {PACKAGE_PIN D18 IOSTANDARD LVCMOS33} [get_ports txd0]
 #set_property -dict { PACKAGE_PIN C17   IOSTANDARD LVCMOS33 } [get_ports { JA[1] }]; #IO_L20N_T3_A19_15 Sch=ja[1]
 #set_property -dict { PACKAGE_PIN D18   IOSTANDARD LVCMOS33 } [get_ports { JA[2] }]; #IO_L21N_T3_DQS_A18_15 Sch=ja[2]

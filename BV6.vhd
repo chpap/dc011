@@ -23,6 +23,8 @@ entity BV6 is
 
       BV3_XMIT_FLAG_H_i : in std_ulogic;
       BV3_REC_FLAG_H_i : in std_ulogic;
+      BV3_DB_i : in std_ulogic_vector(7 downto 0);
+      BV3_DB_EN_L_i : in std_ulogic;
       BV2_KBD_WR_L_i: in std_ulogic;
       BV2_KBD_RD_L_i: in std_ulogic;
       BV4_EVEN_FIELD_L_i: in std_ulogic;
@@ -179,6 +181,7 @@ begin
 	   DB_0_i when (BV6_MEM_RD_L = '0' or BV6_MEM_WR_L_o = '0') else
 	   D_FLAG_BUF when BV2_FLAG_RD_L_i = '0' else
 	   D_KB_UART when BV2_KBD_RD_L_i = '0' else
+	   BV3_DB_i when BV3_DB_EN_L_i = '0' else  -- 8251 (00h/01h), modem buffer (22h)
 	   (others => '0' );
 
    --DEBUG <= DB_0_i & DO_0_o & A0_H_o;

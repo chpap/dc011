@@ -47,9 +47,9 @@ architecture rtl of kb_uart is
     signal data_strobe: std_ulogic;
     signal SPKR: std_ulogic;
     signal n_kbd_wr_r, n_kbd_wr_rr, n_kbd_wr_rrr, n_kbd_wr_ne : std_ulogic := '0';
-    SIGNAL ps2_code_new_org  : STD_LOGIC;                             --new PS2 code flag from ps2_keyboard component
-    SIGNAL ps2_code_new      : STD_LOGIC;                             --new PS2 code flag from ps2_keyboard component
-    SIGNAL ps2_code          : STD_LOGIC_VECTOR(7 DOWNTO 0);          --PS2 code input form ps2_keyboard component
+    signal ps2_key_down : std_ulogic;                    -- PS/2 key at the scan address is down
+    signal ps2_code_new : std_ulogic;                    -- one clk_i pulse per PS/2 byte
+    signal ps2_code     : std_ulogic_vector(7 downto 0); -- last PS/2 byte (debug)
     signal btn_sync     : std_ulogic_vector(1 downto 0) := "00";
     signal btn_db       : std_ulogic := '0';
     signal btn_db_cnt   : natural range 0 to btn_debounce_cycles - 1 := 0;
@@ -58,23 +58,33 @@ architecture rtl of kb_uart is
     signal btn_key      : std_ulogic_vector(6 downto 0) := (others => '0');
     signal btn_key_down : std_ulogic := '0';
  
-    COMPONENT ps2_keyboard_to_ascii IS
-    GENERIC(
-      clk_freq              : INTEGER;  --system clock frequency in Hz
-      debounce_counter_size : INTEGER); --set such that 2^size/clk_freq = 5us (size = 8 for 50MHz)
-    PORT(
-      clk          : IN  STD_LOGIC;                     --system clock
-      ps2_clk      : IN  STD_LOGIC;                     --clock signal from PS2 keyboard
-      ps2_data     : IN  STD_LOGIC;                     --data signal from PS2 keyboard
-      ascii_new : OUT STD_LOGIC;                     --flag that new PS/2 code is available on ps2_code bus
-      ascii_code     : OUT STD_LOGIC_VECTOR(6 DOWNTO 0)); --code received from PS/2
-  END COMPONENT;
+    component ps2_to_vt100 is
+      generic (
+         clk_freq              : integer;
+         debounce_counter_size : integer);
+      port (
+         clk        : in  std_ulogic;
+         ps2_clk    : in  std_ulogic;
+         ps2_data   : in  std_ulogic;
+         key_addr_i : in  std_ulogic_vector(6 downto 0);
+         key_down_o : out std_ulogic;
+         code_new_o : out std_ulogic;
+         code_o     : out std_ulogic_vector(7 downto 0));
+    end component;
 begin
 -----------------------
-    ps2_keyboard_0:  ps2_keyboard_to_ascii
-    GENERIC MAP(clk_freq => clk_freq, debounce_counter_size => ps2_debounce_counter_size)
-    PORT MAP(clk => clk_i, ps2_clk => ps2_clk, ps2_data => ps2_data, ascii_new => ps2_code_new_org, ascii_code => ps2_code(6 downto 0));
-    ps2_code_new <= ps2_code_new_org;
+    -- PS/2 keyboard: keeps a table of which VT100 keys are held down and
+    -- answers for the address the scan counter is on (see ps2_to_vt100.vhd).
+    ps2_keyboard_0: ps2_to_vt100
+    generic map(clk_freq => clk_freq, debounce_counter_size => ps2_debounce_counter_size)
+    port map(clk => clk_i, ps2_clk => ps2_clk, ps2_data => ps2_data,
+             key_addr_i => counter(7 downto 1), key_down_o => ps2_key_down,
+             code_new_o => ps2_code_new, code_o => ps2_code);
+    -- Receive only: release both lines (open collector, pulled up by the
+    -- keyboard/USB host). Without this the inout ports drive 'U' in
+    -- simulation and the keyboard is never heard.
+    ps2_clk  <= 'Z';
+    ps2_data <= 'Z';
 
     -- Test button: each press types the next VT100 key address.
     --
@@ -262,10 +272,11 @@ begin
 	    
 
     -- Key Down: the switch matrix. Address 0x7F is hard-wired down (end of
-    -- scan); the test button closes the switch at address btn_key.
-    match_proc: process(counter,ps2_code,ps2_code_new,btn_key,btn_key_down)
+    -- scan); keys held on the PS/2 keyboard and the test button (address
+    -- btn_key) close the switch at their address. Both work at once.
+    match_proc: process(counter,ps2_key_down,btn_key,btn_key_down)
 	begin
-      if (ps2_code = counter(7 downto 1) and ps2_code_new = '1') -- TODO: PS/2 key -> VT100 address
+      if ps2_key_down = '1'
          or (btn_key_down = '1' and counter(7 downto 1) = btn_key)
          or (counter(7 downto 1) = x"7F") then
 	        n_counter_match <= '0';
