@@ -110,7 +110,6 @@ module i8228 #(
     // d1a3b23). This takes the address -> decode -> memory/IO mux path out
     // of the CPU's single-cycle timing; DBIN lasts tens of clocks, so the
     // CPU still samples settled data.
-    //assign d_o = hlda_i ? db_held : db_i;
-    assign d_o = db_i;
+    assign d_o = hlda_i ? db_held : db_i;
 
 endmodule
