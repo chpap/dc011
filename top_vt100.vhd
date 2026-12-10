@@ -41,6 +41,7 @@ architecture testbench of top_vt100  is
   signal  clk_24_88:    std_ulogic :=  '0';
   signal  clk_6_25:    std_ulogic :=  '0';
   signal  clk_locked:    std_ulogic :=  '0';
+  signal  clk_24_mmcm:  std_ulogic :=  '0';  -- clk_24_07 re-made by the dot MMCM
   signal  clk_16_05:    std_ulogic :=  '0';  -- 80-column dot clock (2/3 of clk_24_07)
   signal  dot_locked:    std_ulogic :=  '0';
   signal  clk_48:        std_ulogic :=  '0';  -- scan doubler sample clock (2 x clk_24_07)
@@ -103,6 +104,7 @@ architecture testbench of top_vt100  is
   port (
     clk24_i  : in  std_logic;
     reset_i  : in  std_logic;
+    clk24_o  : out std_logic;
     clk16_o  : out std_logic;
     clk48_o  : out std_logic;
     clk97_o  : out std_logic;
@@ -137,6 +139,7 @@ begin
     port map(
     clk24_i  => clk_24_07,
     reset_i  => not clk_locked,
+    clk24_o  => clk_24_mmcm,
     clk16_o  => clk_16_05,
     clk48_o  => clk_48,
     clk97_o  => clk_97,
@@ -147,7 +150,7 @@ begin
     port map(
      clk100_i => clk100,
      clk24_88_i => clk_24_88,
-     clk24_07_i => clk_24_07,
+     clk24_07_i => clk_24_mmcm,  -- from the dot MMCM, aligned with clk_16_05
      clk16_05_i => clk_16_05,
      n_reset_i =>   n_reset_i and clk_locked and dot_locked,
      txd0_o => txd0,
