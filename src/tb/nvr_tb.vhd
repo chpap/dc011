@@ -43,7 +43,7 @@ begin
 
   DUT: entity work.BV2 port map (
     clk_i => clk, clk24_i => '0',
-    DO_0_i => do0, DB_0_o => open, LBA_i => lba, A0_H_i => a0, AC0_H_i => a0,
+    DO_0_i => do0, DB_0_o => open, LBA_i => lba, A0_H_i => a0,
     BV6_RESET_L_i => reset_l, BV6_IO_RD_L_i => '1', BV6_IO_WR_L_i => io_wr_l,
     BV6_MEM_WR_L_i => '1', BV6_MEM_RD_L_i => '1', BV1_MEM_DISABLE_L_i => '1',
     BV2_n_SPDS_o => open, BV2_NVR_DATA_H_o => nvr_data,

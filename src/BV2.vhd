@@ -26,7 +26,6 @@ entity BV2 is
       DB_0_o     : out std_ulogic_vector(7 downto 0);
       LBA_i     : in std_ulogic_vector(7 downto 0);
       A0_H_i : in std_ulogic_vector(15 downto 0);
-      AC0_H_i : in std_ulogic_vector(15 downto 0);  -- CPU address (not DMA-muxed)
       BV6_RESET_L_i  : in std_ulogic;
       BV6_IO_RD_L_i : in std_ulogic;
       BV6_IO_WR_L_i : in std_ulogic;
@@ -52,7 +51,6 @@ end BV2;
 architecture rtl of BV2 is
 	signal iomux_in: std_ulogic_vector(3 downto 0);
 	signal iomux_out: std_ulogic_vector(7 downto 0);
-	signal io_wr_strobe: std_ulogic_vector(7 downto 0) := (others => '1');
 	signal nvr_latch: std_logic_vector(5 downto 0);
 	signal n_mem_dec_en: std_ulogic;
 	signal rom_select: std_ulogic;
@@ -68,18 +66,7 @@ architecture rtl of BV2 is
         signal wren_null: std_ulogic := 'Z';
 begin
 -----  IO MEMORY DECODER -----
-  -- I/O write decode. The decoded strobes
-  -- are used as clocks and as an asynchronous reset further on (DC011 is
-  -- held reset while VID WR 1 L is low; DC012, DA, NVR latch and the
-  -- keyboard UART are clocked by their strobe), so a glitch here is a
-  -- spurious write. Two things keep them clean:
-  --   * the decode uses the CPU address, not A0_H: A0_H switches to the DMA
-  --     address under DMA ENA, and I/O cycles never happen during a DMA;
-  --   * each strobe comes straight from a clk_i register, so it cannot glitch.
-  -- This moves both edges 10 ns later than IO WR L. The write data (DO_0,
-  -- held by i8228 after the strobe) and the CPU address (stable for about
-  -- 20 ns after IO WR L rises) are still valid at the later rising edge.
-  iomux_in <= AC0_H_i(7) & AC0_H_i(6) & AC0_H_i(5) & ((not AC0_H_i(1)) or BV6_IO_WR_L_i) ; 
+  iomux_in <= A0_H_i(7) & A0_H_i(6) & A0_H_i(5) & ((not A0_H_i(1)) or BV6_IO_WR_L_i) ; 
   with iomux_in select iomux_out <=
     "11111110" when "0000",
     "11111101" when "0010",
@@ -90,19 +77,13 @@ begin
     "10111111" when "1100",
     "01111111" when "1110",
     "11111111" when others;
-  io_wr_reg: process(clk_i)
-  begin
-    if rising_edge(clk_i) then
-      io_wr_strobe <= iomux_out;
-    end if;
-  end process io_wr_reg;
-  BV2_GRAPHIC_WR_L_o <= io_wr_strobe(7);
-  BV2_VID_WR_1L_o <= io_wr_strobe(6);
-  BV2_VID_WR_2L_o <= io_wr_strobe(5);
-  BV2_KBD_WR_L_o <= io_wr_strobe(4);
-  BV2_NVR_WR_L <= io_wr_strobe(3);
-  BV2_DA_WR_L_o <= io_wr_strobe(2);
-  BV2_WRITE_BAUD_H_o <= not io_wr_strobe(0);
+  BV2_GRAPHIC_WR_L_o <= iomux_out(7);
+  BV2_VID_WR_1L_o <= iomux_out(6);
+  BV2_VID_WR_2L_o <= iomux_out(5);
+  BV2_KBD_WR_L_o <= iomux_out(4);
+  BV2_NVR_WR_L <= iomux_out(3);
+  BV2_DA_WR_L_o <= iomux_out(2);
+  BV2_WRITE_BAUD_H_o <= not iomux_out(0);
 -------------------------- 
 ----NVR LATCH ------------
 
@@ -140,12 +121,9 @@ begin
   );
 
 -------------------------
-  -- I/O read decode, also from the CPU address (KBD RD L is an asynchronous
-  -- clear of the keyboard UART's DR flag). Left combinational: the read
-  -- data path is timed against these strobes.
-  BV2_KBD_RD_L_o <= (not BV6_IO_RD_L_i) nand AC0_H_i(7);
-  BV2_FLAG_RD_L_o <= (not BV6_IO_RD_L_i) nand AC0_H_i(6);
-  BV2_MODEM_RD_L_o <= (not BV6_IO_RD_L_i) nand AC0_H_i(5);
+  BV2_KBD_RD_L_o <= (not BV6_IO_RD_L_i) nand A0_H_i(7);
+  BV2_FLAG_RD_L_o <= (not BV6_IO_RD_L_i) nand A0_H_i(6);
+  BV2_MODEM_RD_L_o <= (not BV6_IO_RD_L_i) nand A0_H_i(5);
 
 -----  MEMORY DECODER -----
   n_mem_dec_en <= (BV6_MEM_RD_L_i and BV6_MEM_WR_L_i) or not BV1_MEM_DISABLE_L_i;
