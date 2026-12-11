@@ -12,12 +12,10 @@ module i8224(
 
     reg [3:0] counter = 0;
     wire clk_f1_a; 
-    wire clk_f2_d;
 
     //assign clk_f1_o  = ($countones(counter[3:1]) == 0);
     //assign clk_f2_o  = ~counter[3] & ~ clk_f1_o & ~ ($countones(counter[2:0]) == 3);
     assign clk_f1_a = clk_f1_o | counter[3];
-    assign clk_f2_d = clk_f2_o & ~(counter == 4'b0010) ;
     assign n_stsb_o = ~((sync_i & clk_f1_a) | reset_o);
 
 
@@ -42,10 +40,16 @@ always @(posedge clk_i) begin
 end
     
 
-always @(posedge clk_f2_d)
-begin
- reset_o <= ~n_resin_i;
- ready_o <= rdyin_i;
+// RESET and READY are sampled once per CPU clock, on the clk_i edge where the
+// counter goes from 2 to 3 (f2 high). That is the same edge on which the old
+// gated clock clk_f2_d = f2 & ~(counter == 2) rose, but it is now a clock
+// enable: clk_f2_d was a LUT output used as a clock, and it could glitch on
+// the 1 -> 2 edge, where f2 and the counter == 2 decode rise together.
+always @(posedge clk_i) begin
+    if (clk_f2_o && counter == 4'd2) begin
+        reset_o <= ~n_resin_i;
+        ready_o <= rdyin_i;
+    end
 end
 
 endmodule
