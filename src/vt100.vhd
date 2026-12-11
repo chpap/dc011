@@ -134,6 +134,7 @@ begin
       DO_0_i  => DO_0,
       DB_0_o  => DB_0,
       A0_H_i  => A0_H,
+      AC0_H_i => AC0_H,
       LBA_i => LBA,
       BV6_RESET_L_i => BV6_RESET_L  ,
       BV6_IO_RD_L_i => BV6_IO_RD_L ,

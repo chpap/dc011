@@ -125,6 +125,7 @@ impure function init_fontrom_hex(romfilename : in string) return fontrom_type;
       DB_0_o     : out std_ulogic_vector(7 downto 0);
       LBA_i     : in std_ulogic_vector(7 downto 0);
       A0_H_i : in std_ulogic_vector(15 downto 0);
+      AC0_H_i : in std_ulogic_vector(15 downto 0);
       BV6_RESET_L_i  : in std_ulogic;
       BV6_IO_RD_L_i : in std_ulogic;
       BV6_IO_WR_L_i : in std_ulogic;
