@@ -1,12 +1,13 @@
 *.o
-build/*
-chipdb/*
+src/build/*
+src/build_vivado
+src/chipdb/*
+src/waves/*
 *.vcd
 *.fst
 sim_build
 results.xml
 __pycache__ 
-waves/*
 work-obj??.cf
 obj_dir
 tools/gvi
@@ -14,5 +15,4 @@ tools/gvi
 *.ghw
 *.log
 *.jou
-build_vivado
 .Xil

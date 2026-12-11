@@ -180,7 +180,7 @@ begin
    FONTROM_INST: fontrom 
    generic map(
 	   DATAWIDTH => 11,
-	   FONTROM_FILE => "roms/character_rom.hex"
+	   FONTROM_FILE => "../roms/character_rom.hex"
 	)
    port map (
       addr_i => char_gen_address,
@@ -190,7 +190,7 @@ begin
    FONTROM_ALT_INST: fontrom 
    generic map(
 	   DATAWIDTH => 11,
-	   FONTROM_FILE => "roms/character_rom.hex"
+	   FONTROM_FILE => "../roms/character_rom.hex"
 	)
    port map (
       addr_i => char_gen_address,
