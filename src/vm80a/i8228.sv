@@ -46,8 +46,7 @@ module i8228 #(
     output          n_memw_o,
     output          n_ior_o,
     output          n_iow_o,
-    output          n_inta_o,
-    output          idle_o);  // no strobe active and none still in the delay line
+    output          n_inta_o);
 
     reg [7:0] status_cap = 8'h00;
     reg [7:0] status     = 8'h02;   // WO high: no write until a real status
@@ -108,11 +107,5 @@ module i8228 #(
     assign n_inta_o = ~(status[0] & rd_en);
 
     assign d_o = hlda_i ? db_held : db_i;
-
-    // Bus idle: no strobe asserted and no write strobe still on its way
-    // through the D_DELAY registers. i8xxx holds HLDA back from the rest of
-    // the system until this is true.
-    assign idle_o = n_memr_o & n_ior_o & n_inta_o & ~wr_act & ~wr_q &
-                    (&memw_q) & (&iow_q);
 
 endmodule
