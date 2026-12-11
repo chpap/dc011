@@ -56,13 +56,17 @@ begin
          dout_a => sub_wire0,
          dout_b => sub_wire1,
          we_a   => wren_i,
-         we_b   => wren_i,
+         we_b   => '0',
          en_a   => '1',
-         en_b   => '1',
+         en_b   => '0',
          ssr_a  => '0',
          ssr_b  => '0',
          clk_a  => clk,
          clk_b  => clk);
+	 -- Only port A is used. Port B used to get the same address, data and
+	 -- write enable, so every write was a collision of two write ports on
+	 -- one address; the Xilinx block RAM guides give no arbitration for that
+	 -- and do not guarantee the stored value.
 	 data_o <= sub_wire0(7 DOWNTO 0);
 
 end syn;
