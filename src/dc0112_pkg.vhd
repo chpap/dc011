@@ -279,7 +279,7 @@ package dc0112_pkg is
   end component;
   component bootrom is
   GENERIC(
-       BOOTROM_FILE: string := "roms/vt100.rom.hex";
+       BOOTROM_FILE: string := "../roms/vt100.rom.hex";
        DATAWIDTH : positive := 13
   );
   port (
@@ -291,7 +291,7 @@ package dc0112_pkg is
   component fontrom is
   GENERIC(
 	DATAWIDTH : positive := 11;
-        FONTROM_FILE: string := "roms/character_rom.hex"
+        FONTROM_FILE: string := "../roms/character_rom.hex"
   );
   port (
        addr_i  : in std_logic_vector (DATAWIDTH - 1 downto 0);

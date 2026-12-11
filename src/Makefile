@@ -401,14 +401,14 @@ analyse: $(VHDL_SOURCES) $(CUSTOM_COMPILE_DEPS) | $(SIM_BUILD)
 
 VERILATOR_VERSION=`verilator --version | cut -d' ' -f 2 `
 
-tools/gvi: tools/gvi.cpp
+../tools/gvi: ../tools/gvi.cpp
 	g++ -o $@ $<
 
-.gvi/i8xxx/i8xxx_wrapper.vhd: tools/gvi vm80a/i8xxx.v 
-	./tools/gvi -vv $(VERILATOR_VERSION) -v $(VT100_VERILOG_SOURCES) -t i8xxx # -Gportsize=$(PORTSIZE) # use general option forwarding to set portsize
+.gvi/i8xxx/i8xxx_wrapper.vhd: ../tools/gvi vm80a/i8xxx.v 
+	../tools/gvi -vv $(VERILATOR_VERSION) -v $(VT100_VERILOG_SOURCES) -t i8xxx # -Gportsize=$(PORTSIZE) # use general option forwarding to set portsize
 .gvi/plle2_adv/plle2_adv_wrapper.vhd: tools/gvi $(PLLE2_FILES)
-	#./tools/gvi -vv $(VERILATOR_VERSION) -v $(PLLE2_FILES) -t PLLE2_ADV -o --no-timing  # -Gportsize=$(PORTSIZE) # use general option forwarding to set portsize
-	./tools/gvi -vv $(VERILATOR_VERSION) -v $(PLLE2_FILES) -t PLLE2_ADV_WRAPPER -o --timing -c CLKIN1  # -Gportsize=$(PORTSIZE) # use general option forwarding to set portsize
+	#../tools/gvi -vv $(VERILATOR_VERSION) -v $(PLLE2_FILES) -t PLLE2_ADV -o --no-timing  # -Gportsize=$(PORTSIZE) # use general option forwarding to set portsize
+	../tools/gvi -vv $(VERILATOR_VERSION) -v $(PLLE2_FILES) -t PLLE2_ADV_WRAPPER -o --timing -c CLKIN1  # -Gportsize=$(PORTSIZE) # use general option forwarding to set portsize
 
 # 8251 comparison: i8251a.vhd (IMPL=0) and the MiSTer i8251_async core behind
 # the same ports (IMPL=1) through the same checks (tb/i8251_compare_tb.vhd).
