@@ -174,8 +174,21 @@ $(CHIPDB_BIN):
 #----------------------------------------------------------------------------
 # 4. Place and route
 #----------------------------------------------------------------------------
-$(FASM): $(JSON) $(CHIPDB_BIN) $(XDC) Makefile.openxc7
-	$(NEXTPNR) --chipdb $(CHIPDB_BIN) --xdc $(XDC) --json $(JSON) --fasm $@ \
+# nextpnr gets a copy of the Vivado XDC with what it cannot read taken out:
+# nextpnr-xilinx 0.8.x stops on any set_property target other than get_ports
+# (the CLOCK_DEDICATED_ROUTE lines on get_nets), and the [current_design]
+# bitstream settings and create_clock's -name/-waveform/-add mean nothing to
+# it. The pins, I/O standards, pull-ups and the clk100 period stay.
+PNR_XDC = $(BUILD)/$(PROJECT).nextpnr.xdc
+
+$(PNR_XDC): $(XDC) Makefile.openxc7
+	@mkdir -p $(BUILD)
+	sed -E -e '/get_nets|\[current_design\]/d' \
+	    -e '/^[[:space:]]*create_clock/{s/-name[[:space:]]+[^[:space:]]+//;s/-waveform[[:space:]]+\{[^}]*\}//;s/[[:space:]]-add([[:space:]]|$$)/ /}' \
+	    $< > $@
+
+$(FASM): $(JSON) $(CHIPDB_BIN) $(PNR_XDC) Makefile.openxc7
+	$(NEXTPNR) --chipdb $(CHIPDB_BIN) --xdc $(PNR_XDC) --json $(JSON) --fasm $@ \
 	    $(PNR_BASE_ARGS) $(PNR_ARGS) 2>&1 | tee $(BUILD)/nextpnr.log; \
 	    exit $${PIPESTATUS[0]}
 
